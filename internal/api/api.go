@@ -38,6 +38,11 @@ func (s *Server) SetupRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/chat/ws", s.handleWebSocket)
 	mux.HandleFunc("/api/health", s.handleHealth)
+
+	// Serve Vue frontend static files
+	fs := http.FileServer(http.Dir("frontend/dist"))
+	mux.Handle("/", fs)
+
 	return mux
 }
 

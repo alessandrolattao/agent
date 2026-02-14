@@ -15,6 +15,9 @@ seed:
 frontend:
 	cd frontend && npm run dev
 
+frontend-build:
+	cd frontend && npm run build
+
 dev:
 	$(MAKE) -j2 server frontend
 
