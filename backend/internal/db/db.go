@@ -45,6 +45,17 @@ type Booking struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// BookingWithProduct combines a booking with its product details.
+type BookingWithProduct struct {
+	BookingID   int     `json:"booking_id"`
+	ProductID   int     `json:"product_id"`
+	ProductName string  `json:"product_name"`
+	Category    string  `json:"category"`
+	Price       float64 `json:"price"`
+	Note        string  `json:"note"`
+	BookedAt    string  `json:"booked_at"`
+}
+
 // New opens a SQLite database at dbPath and creates the schema.
 func New(dbPath string) (*DB, error) {
 	conn, err := sql.Open("sqlite3", dbPath+"?_foreign_keys=on")
@@ -173,4 +184,52 @@ func (d *DB) GetBookingsByUser(ctx context.Context, userID int) ([]Booking, erro
 		return nil, err
 	}
 	return bookings, nil
+}
+
+// GetBookingsWithProducts retrieves all bookings for a user joined with product details.
+func (d *DB) GetBookingsWithProducts(ctx context.Context, userID int) ([]BookingWithProduct, error) {
+	rows, err := d.conn.QueryContext(ctx,
+		`SELECT b.id, p.id, p.name, p.category, p.price, b.note, b.created_at
+		 FROM bookings b
+		 JOIN products p ON b.product_id = p.id
+		 WHERE b.user_id = ?
+		 ORDER BY b.created_at DESC`,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var results []BookingWithProduct
+	for rows.Next() {
+		var bp BookingWithProduct
+		if err := rows.Scan(&bp.BookingID, &bp.ProductID, &bp.ProductName, &bp.Category, &bp.Price, &bp.Note, &bp.BookedAt); err != nil {
+			return nil, err
+		}
+		results = append(results, bp)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// DeleteBooking deletes a booking by ID, ensuring it belongs to the given user.
+func (d *DB) DeleteBooking(ctx context.Context, bookingID, userID int) error {
+	res, err := d.conn.ExecContext(ctx,
+		"DELETE FROM bookings WHERE id = ? AND user_id = ?",
+		bookingID, userID,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("booking not found")
+	}
+	return nil
 }

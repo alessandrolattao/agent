@@ -22,6 +22,8 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 	registerLoginTool(s, toolEngine)
 	registerSearchTool(s, toolEngine)
 	registerBookTool(s, toolEngine)
+	registerGetBookingsTool(s, toolEngine)
+	registerCancelBookingTool(s, toolEngine)
 
 	return s
 }
@@ -112,5 +114,51 @@ func registerBookTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 
 		data, _ := json.Marshal(booking)
 		return mcplib.NewToolResultText(string(data)), nil
+	})
+}
+
+func registerGetBookingsTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
+	getBookingsTool := mcplib.NewTool("get_my_bookings",
+		mcplib.WithDescription("Get all products currently booked by the authenticated user. Requires a valid JWT token."),
+		mcplib.WithString("token",
+			mcplib.Required(),
+			mcplib.Description("JWT authentication token"),
+		),
+	)
+	s.AddTool(getBookingsTool, func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		token, _ := req.RequireString("token")
+
+		bookings, err := toolEngine.GetMyBookings(context.Background(), token)
+		if err != nil {
+			return mcplib.NewToolResultError(err.Error()), nil
+		}
+
+		data, _ := json.Marshal(bookings)
+		return mcplib.NewToolResultText(string(data)), nil
+	})
+}
+
+func registerCancelBookingTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
+	cancelTool := mcplib.NewTool("cancel_booking",
+		mcplib.WithDescription("Cancel a booking by its ID. Requires a valid JWT token."),
+		mcplib.WithString("token",
+			mcplib.Required(),
+			mcplib.Description("JWT authentication token"),
+		),
+		mcplib.WithNumber("booking_id",
+			mcplib.Required(),
+			mcplib.Description("The booking ID to cancel"),
+		),
+	)
+	s.AddTool(cancelTool, func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		token, _ := req.RequireString("token")
+		bookingID, _ := req.RequireFloat("booking_id")
+
+		err := toolEngine.CancelBooking(context.Background(), token, int(bookingID))
+		if err != nil {
+			return mcplib.NewToolResultError(err.Error()), nil
+		}
+
+		return mcplib.NewToolResultText(`{"success": true, "message": "Booking cancelled successfully"}`), nil
 	})
 }

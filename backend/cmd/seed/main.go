@@ -45,6 +45,13 @@ func run() error {
 		return fmt.Errorf("inserting user: %w", err)
 	}
 
+	hash2, _ := bcrypt.GenerateFromPassword([]byte("test2"), bcrypt.DefaultCost)
+	if _, err := database.ExecContext(ctx,
+		"INSERT INTO users (username, password_hash, full_name) VALUES (?, ?, ?)",
+		"test2", string(hash2), "Test User 2"); err != nil {
+		return fmt.Errorf("inserting user: %w", err)
+	}
+
 	products := seedProducts()
 
 	for _, p := range products {
@@ -56,7 +63,7 @@ func run() error {
 	}
 
 	fmt.Println("Database seeded successfully: data/agent.db")
-	fmt.Printf("  - 1 user (test/test)\n")
+	fmt.Printf("  - 2 users (test/test, test2/test2)\n")
 	fmt.Printf("  - %d products\n", len(products))
 	return nil
 }

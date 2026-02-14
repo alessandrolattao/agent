@@ -68,6 +68,24 @@ func (e *Engine) BookProduct(ctx context.Context, token string, productID int, n
 	return e.db.CreateBooking(ctx, claims.UserID, productID, note)
 }
 
+// GetMyBookings returns all bookings with product details for the authenticated user.
+func (e *Engine) GetMyBookings(ctx context.Context, token string) ([]db.BookingWithProduct, error) {
+	claims, err := e.requireAuth(token)
+	if err != nil {
+		return nil, err
+	}
+	return e.db.GetBookingsWithProducts(ctx, claims.UserID)
+}
+
+// CancelBooking deletes a booking for the authenticated user.
+func (e *Engine) CancelBooking(ctx context.Context, token string, bookingID int) error {
+	claims, err := e.requireAuth(token)
+	if err != nil {
+		return err
+	}
+	return e.db.DeleteBooking(ctx, bookingID, claims.UserID)
+}
+
 func (e *Engine) requireAuth(token string) (*auth.Claims, error) {
 	if token == "" {
 		return nil, fmt.Errorf("you need to login first")

@@ -1,12 +1,9 @@
 # Binaries
 bin/
-/server
-/mcp
-/seed
 *.exe
 
 # Database
-data/agent.db
+backend/data/agent.db
 
 # Frontend
 node_modules/

@@ -133,3 +133,85 @@ func TestGetBookingsByUser(t *testing.T) {
 		t.Errorf("expected 2 bookings, got %d", len(bookings))
 	}
 }
+
+func TestGetBookingsWithProducts(t *testing.T) {
+	d := setupTestDB(t)
+	ctx := context.Background()
+
+	_, err := d.CreateBooking(ctx, 1, 1, "want the macbook")
+	if err != nil {
+		t.Fatalf("create booking error: %v", err)
+	}
+	_, err = d.CreateBooking(ctx, 1, 2, "need shoes")
+	if err != nil {
+		t.Fatalf("create booking error: %v", err)
+	}
+
+	results, err := d.GetBookingsWithProducts(ctx, 1)
+	if err != nil {
+		t.Fatalf("error: %v", err)
+	}
+	if len(results) != 2 {
+		t.Errorf("expected 2 bookings with products, got %d", len(results))
+	}
+	// Check that product details are populated
+	for _, bp := range results {
+		if bp.ProductName == "" {
+			t.Error("expected product name to be populated")
+		}
+		if bp.Price == 0 {
+			t.Error("expected price to be populated")
+		}
+	}
+}
+
+func TestDeleteBooking(t *testing.T) {
+	d := setupTestDB(t)
+	ctx := context.Background()
+
+	b, err := d.CreateBooking(ctx, 1, 1, "want it")
+	if err != nil {
+		t.Fatalf("create booking error: %v", err)
+	}
+
+	// Delete the booking
+	err = d.DeleteBooking(ctx, b.ID, 1)
+	if err != nil {
+		t.Fatalf("delete error: %v", err)
+	}
+
+	// Verify it's gone
+	bookings, err := d.GetBookingsByUser(ctx, 1)
+	if err != nil {
+		t.Fatalf("get bookings error: %v", err)
+	}
+	if len(bookings) != 0 {
+		t.Errorf("expected 0 bookings after delete, got %d", len(bookings))
+	}
+}
+
+func TestDeleteBookingNotFound(t *testing.T) {
+	d := setupTestDB(t)
+	ctx := context.Background()
+
+	err := d.DeleteBooking(ctx, 999, 1)
+	if err == nil {
+		t.Error("expected error for nonexistent booking")
+	}
+}
+
+func TestDeleteBookingWrongUser(t *testing.T) {
+	d := setupTestDB(t)
+	ctx := context.Background()
+
+	b, err := d.CreateBooking(ctx, 1, 1, "want it")
+	if err != nil {
+		t.Fatalf("create booking error: %v", err)
+	}
+
+	// Try to delete with wrong user ID
+	err = d.DeleteBooking(ctx, b.ID, 999)
+	if err == nil {
+		t.Error("expected error when deleting booking of another user")
+	}
+}

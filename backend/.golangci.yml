@@ -14,7 +14,6 @@ linters:
     - funlen
     - gochecknoinits
     - goconst
-    - gocritic
     - gocyclo
     - godot
     - gosec
@@ -22,6 +21,7 @@ linters:
     - grouper
     - ineffassign
     - misspell
+    - modernize
     - nakedret
     - nestif
     - nilerr
@@ -51,13 +51,6 @@ linters-settings:
   goconst:
     min-len: 3
     min-occurrences: 3
-  gocritic:
-    enabled-tags:
-      - diagnostic
-      - experimental
-      - opinionated
-      - performance
-      - style
   gosec:
     excludes:
       - G104 # unhandled errors on deferred close
