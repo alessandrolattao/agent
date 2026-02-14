@@ -25,5 +25,6 @@ COPY --from=backend /app/bin/server ./server
 COPY --from=backend /app/bin/seed ./seed
 COPY --from=frontend /app/frontend/dist ./frontend/dist
 COPY data/schema.sql ./data/schema.sql
+COPY entrypoint.sh ./entrypoint.sh
 EXPOSE 8080
-CMD ["./server"]
+ENTRYPOINT ["./entrypoint.sh"]
