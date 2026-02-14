@@ -1,3 +1,4 @@
+// Package auth provides JWT authentication and password checking.
 package auth
 
 import (
@@ -8,20 +9,24 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// Auth handles JWT token generation and validation.
 type Auth struct {
 	secretKey []byte
 }
 
+// Claims represents the JWT claims used for authentication.
 type Claims struct {
 	UserID   int    `json:"user_id"`
 	Username string `json:"username"`
 	jwt.RegisteredClaims
 }
 
+// New creates a new Auth instance with the given secret key.
 func New(secret string) *Auth {
 	return &Auth{secretKey: []byte(secret)}
 }
 
+// GenerateToken creates a signed JWT for the given user.
 func (a *Auth) GenerateToken(userID int, username string) (string, error) {
 	claims := Claims{
 		UserID:   userID,
@@ -36,6 +41,7 @@ func (a *Auth) GenerateToken(userID int, username string) (string, error) {
 	return token.SignedString(a.secretKey)
 }
 
+// ValidateToken parses and validates a JWT string, returning the claims.
 func (a *Auth) ValidateToken(tokenString string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -54,6 +60,7 @@ func (a *Auth) ValidateToken(tokenString string) (*Claims, error) {
 	return claims, nil
 }
 
+// CheckPassword compares a bcrypt hash with a plaintext password.
 func CheckPassword(hash, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }

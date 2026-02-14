@@ -1,13 +1,15 @@
-package auth
+package auth_test
 
 import (
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/alessandrolattao/agent/internal/auth"
 )
 
 func TestGenerateAndValidateToken(t *testing.T) {
-	a := New("test-secret-key-for-testing")
+	a := auth.New("test-secret-key-for-testing")
 
 	token, err := a.GenerateToken(1, "test")
 	if err != nil {
@@ -30,7 +32,7 @@ func TestGenerateAndValidateToken(t *testing.T) {
 }
 
 func TestValidateTokenInvalid(t *testing.T) {
-	a := New("test-secret")
+	a := auth.New("test-secret")
 
 	_, err := a.ValidateToken("invalid-token")
 	if err == nil {
@@ -41,10 +43,10 @@ func TestValidateTokenInvalid(t *testing.T) {
 func TestCheckPassword(t *testing.T) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("test"), bcrypt.DefaultCost)
 
-	if !CheckPassword(string(hash), "test") {
+	if !auth.CheckPassword(string(hash), "test") {
 		t.Error("password should match")
 	}
-	if CheckPassword(string(hash), "wrong") {
+	if auth.CheckPassword(string(hash), "wrong") {
 		t.Error("password should not match")
 	}
 }

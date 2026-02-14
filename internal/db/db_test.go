@@ -1,38 +1,53 @@
-package db
+package db_test
 
 import (
+	"context"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/alessandrolattao/agent/internal/db"
 )
 
-func setupTestDB(t *testing.T) *DB {
+func setupTestDB(t *testing.T) *db.DB {
 	t.Helper()
 
-	d, err := New(":memory:")
+	d, err := db.New(":memory:")
 	if err != nil {
 		t.Fatalf("failed to create db: %v", err)
 	}
 
+	ctx := context.Background()
+
 	// Seed test user
 	hash, _ := bcrypt.GenerateFromPassword([]byte("test"), bcrypt.DefaultCost)
-	d.conn.Exec("INSERT INTO users (username, password_hash, full_name) VALUES (?, ?, ?)",
+	_, err = d.Exec(ctx, "INSERT INTO users (username, password_hash, full_name) VALUES (?, ?, ?)",
 		"test", string(hash), "Test User")
+	if err != nil {
+		t.Fatalf("seed user error: %v", err)
+	}
 
 	// Seed a couple products
-	d.conn.Exec("INSERT INTO products (name, description, category, price, stock) VALUES (?, ?, ?, ?, ?)",
+	_, err = d.Exec(ctx, "INSERT INTO products (name, description, category, price, stock) VALUES (?, ?, ?, ?, ?)",
 		"MacBook Pro", "M3 Pro laptop", "electronics", 1999.99, 10)
-	d.conn.Exec("INSERT INTO products (name, description, category, price, stock) VALUES (?, ?, ?, ?, ?)",
+	if err != nil {
+		t.Fatalf("seed product error: %v", err)
+	}
+	_, err = d.Exec(ctx, "INSERT INTO products (name, description, category, price, stock) VALUES (?, ?, ?, ?, ?)",
 		"Nike Air Max", "Running shoes", "clothing", 150.00, 40)
+	if err != nil {
+		t.Fatalf("seed product error: %v", err)
+	}
 
-	t.Cleanup(func() { d.Close() })
+	t.Cleanup(func() { _ = d.Close() })
 	return d
 }
 
 func TestGetUserByUsername(t *testing.T) {
 	d := setupTestDB(t)
+	ctx := context.Background()
 
-	u, err := d.GetUserByUsername("test")
+	u, err := d.GetUserByUsername(ctx, "test")
 	if err != nil {
 		t.Fatalf("expected user, got error: %v", err)
 	}
@@ -40,7 +55,7 @@ func TestGetUserByUsername(t *testing.T) {
 		t.Errorf("expected username 'test', got '%s'", u.Username)
 	}
 
-	_, err = d.GetUserByUsername("nonexistent")
+	_, err = d.GetUserByUsername(ctx, "nonexistent")
 	if err == nil {
 		t.Error("expected error for nonexistent user")
 	}
@@ -48,9 +63,10 @@ func TestGetUserByUsername(t *testing.T) {
 
 func TestSearchProducts(t *testing.T) {
 	d := setupTestDB(t)
+	ctx := context.Background()
 
 	// Search by query
-	products, err := d.SearchProducts("macbook", "")
+	products, err := d.SearchProducts(ctx, "macbook", "")
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -59,7 +75,7 @@ func TestSearchProducts(t *testing.T) {
 	}
 
 	// Search by category
-	products, err = d.SearchProducts("", "clothing")
+	products, err = d.SearchProducts(ctx, "", "clothing")
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -68,7 +84,7 @@ func TestSearchProducts(t *testing.T) {
 	}
 
 	// Search all
-	products, err = d.SearchProducts("", "")
+	products, err = d.SearchProducts(ctx, "", "")
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -79,8 +95,9 @@ func TestSearchProducts(t *testing.T) {
 
 func TestCreateBooking(t *testing.T) {
 	d := setupTestDB(t)
+	ctx := context.Background()
 
-	b, err := d.CreateBooking(1, 1, "interested")
+	b, err := d.CreateBooking(ctx, 1, 1, "interested")
 	if err != nil {
 		t.Fatalf("booking error: %v", err)
 	}
@@ -89,7 +106,7 @@ func TestCreateBooking(t *testing.T) {
 	}
 
 	// Duplicate booking should fail
-	_, err = d.CreateBooking(1, 1, "again")
+	_, err = d.CreateBooking(ctx, 1, 1, "again")
 	if err == nil {
 		t.Error("expected error for duplicate booking")
 	}
@@ -97,10 +114,18 @@ func TestCreateBooking(t *testing.T) {
 
 func TestGetBookingsByUser(t *testing.T) {
 	d := setupTestDB(t)
-	d.CreateBooking(1, 1, "want it")
-	d.CreateBooking(1, 2, "need it")
+	ctx := context.Background()
 
-	bookings, err := d.GetBookingsByUser(1)
+	_, err := d.CreateBooking(ctx, 1, 1, "want it")
+	if err != nil {
+		t.Fatalf("create booking error: %v", err)
+	}
+	_, err = d.CreateBooking(ctx, 1, 2, "need it")
+	if err != nil {
+		t.Fatalf("create booking error: %v", err)
+	}
+
+	bookings, err := d.GetBookingsByUser(ctx, 1)
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}

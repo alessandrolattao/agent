@@ -1,4 +1,5 @@
-package api
+// Package httpapi provides the HTTP and WebSocket API for the agent.
+package httpapi
 
 import (
 	"encoding/json"
@@ -11,29 +12,33 @@ import (
 	"github.com/alessandrolattao/agent/internal/agent"
 )
 
+// Server is the HTTP/WebSocket server for the agent API.
 type Server struct {
 	agent    *agent.Agent
 	upgrader websocket.Upgrader
 }
 
+// WSMessage represents a WebSocket message exchanged with the client.
 type WSMessage struct {
-	Type    string `json:"type"`    // "message", "stream", "error"
+	Type    string `json:"type"`
 	Content string `json:"content"`
 }
 
+// NewServer creates a new API server backed by the given agent.
 func NewServer(a *agent.Agent) *Server {
 	return &Server{
 		agent: a,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  1024,
 			WriteBufferSize: 1024,
-			CheckOrigin: func(r *http.Request) bool {
+			CheckOrigin: func(_ *http.Request) bool {
 				return true // Allow all origins in dev
 			},
 		},
 	}
 }
 
+// SetupRoutes returns the HTTP handler with all routes registered.
 func (s *Server) SetupRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/chat/ws", s.handleWebSocket)
@@ -46,9 +51,9 @@ func (s *Server) SetupRoutes() http.Handler {
 	return mux
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +62,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		log.Printf("websocket upgrade error: %v", err)
 		return
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	session := agent.NewSession()
 	var writeMu sync.Mutex
@@ -80,14 +85,14 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		response, err := s.agent.Chat(session, msg.Content, func(chunk string) {
 			writeMu.Lock()
 			defer writeMu.Unlock()
-			conn.WriteJSON(WSMessage{Type: "stream", Content: chunk})
+			_ = conn.WriteJSON(WSMessage{Type: "stream", Content: chunk})
 		})
 
 		writeMu.Lock()
 		if err != nil {
-			conn.WriteJSON(WSMessage{Type: "error", Content: err.Error()})
+			_ = conn.WriteJSON(WSMessage{Type: "error", Content: err.Error()})
 		} else {
-			conn.WriteJSON(WSMessage{Type: "message", Content: response})
+			_ = conn.WriteJSON(WSMessage{Type: "message", Content: response})
 		}
 		writeMu.Unlock()
 	}

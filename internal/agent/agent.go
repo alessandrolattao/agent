@@ -1,7 +1,9 @@
+// Package agent provides the AI agent that orchestrates tool calls via Ollama.
 package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,32 +12,38 @@ import (
 	"github.com/alessandrolattao/agent/internal/tools"
 )
 
+// Agent manages communication with Ollama and tool execution.
 type Agent struct {
 	ollamaURL string
 	model     string
 	tools     *tools.Engine
 }
 
+// Session holds conversation state for a single user session.
 type Session struct {
 	Messages []Message
 	Token    string // JWT stored after login
 }
 
+// Message represents a single message in the conversation.
 type Message struct {
 	Role      string     `json:"role"`
 	Content   string     `json:"content"`
 	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
 }
 
+// ToolCall represents a tool invocation requested by the model.
 type ToolCall struct {
 	Function ToolFunction `json:"function"`
 }
 
+// ToolFunction holds the name and arguments for a tool call.
 type ToolFunction struct {
 	Name      string         `json:"name"`
 	Arguments map[string]any `json:"arguments"`
 }
 
+// OllamaRequest is the request payload sent to the Ollama API.
 type OllamaRequest struct {
 	Model    string       `json:"model"`
 	Messages []Message    `json:"messages"`
@@ -43,23 +51,27 @@ type OllamaRequest struct {
 	Stream   bool         `json:"stream"`
 }
 
+// OllamaTool describes a tool available to the model.
 type OllamaTool struct {
 	Type     string             `json:"type"`
 	Function OllamaToolFunction `json:"function"`
 }
 
+// OllamaToolFunction holds the schema of a tool function.
 type OllamaToolFunction struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	Parameters  map[string]any `json:"parameters"`
 }
 
+// OllamaResponse is the response payload from the Ollama API.
 type OllamaResponse struct {
 	Message    Message `json:"message"`
 	Done       bool    `json:"done"`
 	DoneReason string  `json:"done_reason,omitempty"`
 }
 
+// New creates a new Agent connected to the given Ollama instance.
 func New(ollamaURL, model string, toolEngine *tools.Engine) *Agent {
 	return &Agent{
 		ollamaURL: ollamaURL,
@@ -68,6 +80,7 @@ func New(ollamaURL, model string, toolEngine *tools.Engine) *Agent {
 	}
 }
 
+// NewSession creates a new conversation session with a system prompt.
 func NewSession() *Session {
 	return &Session{
 		Messages: []Message{
@@ -140,8 +153,10 @@ func (a *Agent) toolDefinitions() []OllamaTool {
 func (a *Agent) Chat(session *Session, userMessage string, streamCallback func(chunk string)) (string, error) {
 	session.Messages = append(session.Messages, Message{Role: "user", Content: userMessage})
 
+	ctx := context.Background()
+
 	for {
-		resp, err := a.callOllama(session)
+		resp, err := a.callOllama(ctx, session)
 		if err != nil {
 			return "", fmt.Errorf("ollama error: %w", err)
 		}
@@ -151,7 +166,7 @@ func (a *Agent) Chat(session *Session, userMessage string, streamCallback func(c
 			session.Messages = append(session.Messages, resp.Message)
 
 			for _, tc := range resp.Message.ToolCalls {
-				result := a.executeTool(session, tc)
+				result := a.executeTool(ctx, session, tc)
 				session.Messages = append(session.Messages, Message{
 					Role:    "tool",
 					Content: result,
@@ -169,7 +184,7 @@ func (a *Agent) Chat(session *Session, userMessage string, streamCallback func(c
 	}
 }
 
-func (a *Agent) callOllama(session *Session) (*OllamaResponse, error) {
+func (a *Agent) callOllama(ctx context.Context, session *Session) (*OllamaResponse, error) {
 	reqBody := OllamaRequest{
 		Model:    a.model,
 		Messages: session.Messages,
@@ -182,11 +197,17 @@ func (a *Agent) callOllama(session *Session) (*OllamaResponse, error) {
 		return nil, err
 	}
 
-	resp, err := http.Post(a.ollamaURL+"/api/chat", "application/json", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.ollamaURL+"/api/chat", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -201,13 +222,13 @@ func (a *Agent) callOllama(session *Session) (*OllamaResponse, error) {
 	return &ollamaResp, nil
 }
 
-func (a *Agent) executeTool(session *Session, tc ToolCall) string {
+func (a *Agent) executeTool(ctx context.Context, session *Session, tc ToolCall) string {
 	switch tc.Function.Name {
 	case "login":
 		username, _ := tc.Function.Arguments["username"].(string)
 		password, _ := tc.Function.Arguments["password"].(string)
 
-		result, err := a.tools.Login(username, password)
+		result, err := a.tools.Login(ctx, username, password)
 		if err != nil {
 			return fmt.Sprintf(`{"error": "%s"}`, err.Error())
 		}
@@ -220,7 +241,7 @@ func (a *Agent) executeTool(session *Session, tc ToolCall) string {
 		query, _ := tc.Function.Arguments["query"].(string)
 		category, _ := tc.Function.Arguments["category"].(string)
 
-		products, err := a.tools.SearchProducts(session.Token, query, category)
+		products, err := a.tools.SearchProducts(ctx, session.Token, query, category)
 		if err != nil {
 			return fmt.Sprintf(`{"error": "%s"}`, err.Error())
 		}
@@ -235,7 +256,7 @@ func (a *Agent) executeTool(session *Session, tc ToolCall) string {
 		}
 		note, _ := tc.Function.Arguments["note"].(string)
 
-		booking, err := a.tools.BookProduct(session.Token, productID, note)
+		booking, err := a.tools.BookProduct(ctx, session.Token, productID, note)
 		if err != nil {
 			return fmt.Sprintf(`{"error": "%s"}`, err.Error())
 		}

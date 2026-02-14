@@ -1,43 +1,74 @@
+// Package main is the entry point for the database seed tool.
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "github.com/mattn/go-sqlite3" // SQLite driver
 	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
-	os.Remove("data/agent.db")
-
-	db, err := sql.Open("sqlite3", "data/agent.db?_foreign_keys=on")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error opening db: %v\n", err)
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
-	defer db.Close()
+}
+
+func run() error {
+	_ = os.Remove("data/agent.db")
+
+	database, err := sql.Open("sqlite3", "data/agent.db?_foreign_keys=on")
+	if err != nil {
+		return fmt.Errorf("opening db: %w", err)
+	}
+	defer func() { _ = database.Close() }()
 
 	schema, err := os.ReadFile("data/schema.sql")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading schema: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("reading schema: %w", err)
 	}
-	if _, err := db.Exec(string(schema)); err != nil {
-		fmt.Fprintf(os.Stderr, "error creating schema: %v\n", err)
-		os.Exit(1)
+
+	ctx := context.Background()
+
+	if _, err := database.ExecContext(ctx, string(schema)); err != nil {
+		return fmt.Errorf("creating schema: %w", err)
 	}
 
 	hash, _ := bcrypt.GenerateFromPassword([]byte("test"), bcrypt.DefaultCost)
-	db.Exec("INSERT INTO users (username, password_hash, full_name) VALUES (?, ?, ?)",
-		"test", string(hash), "Test User")
+	if _, err := database.ExecContext(ctx,
+		"INSERT INTO users (username, password_hash, full_name) VALUES (?, ?, ?)",
+		"test", string(hash), "Test User"); err != nil {
+		return fmt.Errorf("inserting user: %w", err)
+	}
 
-	products := []struct {
-		name, desc, category string
-		price                float64
-		stock                int
-	}{
+	products := seedProducts()
+
+	for _, p := range products {
+		if _, err := database.ExecContext(ctx,
+			"INSERT INTO products (name, description, category, price, stock) VALUES (?, ?, ?, ?, ?)",
+			p.name, p.desc, p.category, p.price, p.stock); err != nil {
+			return fmt.Errorf("inserting product %s: %w", p.name, err)
+		}
+	}
+
+	fmt.Println("Database seeded successfully: data/agent.db")
+	fmt.Printf("  - 1 user (test/test)\n")
+	fmt.Printf("  - %d products\n", len(products))
+	return nil
+}
+
+type seedProduct struct {
+	name, desc, category string
+	price                float64
+	stock                int
+}
+
+func seedProducts() []seedProduct {
+	return []seedProduct{
 		{"MacBook Pro 14\"", "Apple M3 Pro, 18GB RAM, 512GB SSD", "electronics", 1999.99, 10},
 		{"Sony WH-1000XM5", "Wireless noise-cancelling headphones", "electronics", 349.99, 25},
 		{"Samsung Galaxy S24", "128GB, 8GB RAM, 6.2\" display", "electronics", 799.99, 15},
@@ -89,13 +120,4 @@ func main() {
 		{"Neuromancer", "William Gibson - Cyberpunk", "books", 11.99, 45},
 		{"Staff Engineer", "Will Larson - Leadership beyond management", "books", 34.99, 15},
 	}
-
-	for _, p := range products {
-		db.Exec("INSERT INTO products (name, description, category, price, stock) VALUES (?, ?, ?, ?, ?)",
-			p.name, p.desc, p.category, p.price, p.stock)
-	}
-
-	fmt.Println("Database seeded successfully: data/agent.db")
-	fmt.Printf("  - 1 user (test/test)\n")
-	fmt.Printf("  - %d products\n", len(products))
 }

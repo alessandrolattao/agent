@@ -1,28 +1,34 @@
+// Package tools provides the business logic layer for agent operations.
 package tools
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/alessandrolattao/agent/internal/auth"
 	"github.com/alessandrolattao/agent/internal/db"
 )
 
+// Engine orchestrates tools using the database and auth services.
 type Engine struct {
 	db   *db.DB
 	auth *auth.Auth
 }
 
+// LoginResult holds the result of a successful login.
 type LoginResult struct {
 	Token    string `json:"token"`
 	Username string `json:"user"`
 }
 
+// New creates a new Engine with the given database and auth.
 func New(database *db.DB, a *auth.Auth) *Engine {
 	return &Engine{db: database, auth: a}
 }
 
-func (e *Engine) Login(username, password string) (*LoginResult, error) {
-	user, err := e.db.GetUserByUsername(username)
+// Login authenticates a user and returns a JWT token.
+func (e *Engine) Login(ctx context.Context, username, password string) (*LoginResult, error) {
+	user, err := e.db.GetUserByUsername(ctx, username)
 	if err != nil {
 		return nil, fmt.Errorf("invalid username or password")
 	}
@@ -39,25 +45,27 @@ func (e *Engine) Login(username, password string) (*LoginResult, error) {
 	return &LoginResult{Token: token, Username: user.Username}, nil
 }
 
-func (e *Engine) SearchProducts(token, query, category string) ([]db.Product, error) {
+// SearchProducts searches products after validating authentication.
+func (e *Engine) SearchProducts(ctx context.Context, token, query, category string) ([]db.Product, error) {
 	if _, err := e.requireAuth(token); err != nil {
 		return nil, err
 	}
-	return e.db.SearchProducts(query, category)
+	return e.db.SearchProducts(ctx, query, category)
 }
 
-func (e *Engine) BookProduct(token string, productID int, note string) (*db.Booking, error) {
+// BookProduct books a product after validating authentication.
+func (e *Engine) BookProduct(ctx context.Context, token string, productID int, note string) (*db.Booking, error) {
 	claims, err := e.requireAuth(token)
 	if err != nil {
 		return nil, err
 	}
 
 	// Verify product exists
-	if _, err := e.db.GetProductByID(productID); err != nil {
+	if _, err := e.db.GetProductByID(ctx, productID); err != nil {
 		return nil, fmt.Errorf("product not found")
 	}
 
-	return e.db.CreateBooking(claims.UserID, productID, note)
+	return e.db.CreateBooking(ctx, claims.UserID, productID, note)
 }
 
 func (e *Engine) requireAuth(token string) (*auth.Claims, error) {

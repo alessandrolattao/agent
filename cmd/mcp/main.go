@@ -1,3 +1,4 @@
+// Package main is the entry point for the MCP server.
 package main
 
 import (
@@ -13,24 +14,30 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	dbPath := envOr("DB_PATH", "data/agent.db")
 	jwtSecret := envOr("JWT_SECRET", "change-me-in-production")
 
 	database, err := db.New(dbPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "database error: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("database: %w", err)
 	}
-	defer database.Close()
+	defer func() { _ = database.Close() }()
 
 	a := auth.New(jwtSecret)
 	toolEngine := tools.New(database, a)
 	srv := agentmcp.NewServer(toolEngine)
 
 	if err := mcpserver.ServeStdio(srv); err != nil {
-		fmt.Fprintf(os.Stderr, "mcp server error: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("mcp server: %w", err)
 	}
+	return nil
 }
 
 func envOr(key, fallback string) string {

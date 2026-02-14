@@ -1,3 +1,4 @@
+// Package mcp provides the MCP (Model Context Protocol) server integration.
 package mcp
 
 import (
@@ -10,6 +11,7 @@ import (
 	"github.com/alessandrolattao/agent/internal/tools"
 )
 
+// NewServer creates a new MCP server with agent tools registered.
 func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 	s := mcpserver.NewMCPServer(
 		"Agent MCP Server",
@@ -17,7 +19,14 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 		mcpserver.WithToolCapabilities(true),
 	)
 
-	// Login tool
+	registerLoginTool(s, toolEngine)
+	registerSearchTool(s, toolEngine)
+	registerBookTool(s, toolEngine)
+
+	return s
+}
+
+func registerLoginTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 	loginTool := mcplib.NewTool("login",
 		mcplib.WithDescription("Authenticate a user with username and password. Returns a JWT token."),
 		mcplib.WithString("username",
@@ -29,11 +38,11 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 			mcplib.Description("The password"),
 		),
 	)
-	s.AddTool(loginTool, func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+	s.AddTool(loginTool, func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		username, _ := req.RequireString("username")
 		password, _ := req.RequireString("password")
 
-		result, err := toolEngine.Login(username, password)
+		result, err := toolEngine.Login(context.Background(), username, password)
 		if err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil
 		}
@@ -41,8 +50,9 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 		data, _ := json.Marshal(result)
 		return mcplib.NewToolResultText(string(data)), nil
 	})
+}
 
-	// Search products tool
+func registerSearchTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 	searchTool := mcplib.NewTool("search_products",
 		mcplib.WithDescription("Search products by name or category. Requires a valid JWT token."),
 		mcplib.WithString("token",
@@ -56,7 +66,7 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 			mcplib.Description("Filter by category: electronics, home, clothing, sports, books"),
 		),
 	)
-	s.AddTool(searchTool, func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+	s.AddTool(searchTool, func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		token, _ := req.RequireString("token")
 		query := req.GetArguments()["query"]
 		category := req.GetArguments()["category"]
@@ -64,7 +74,7 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 		queryStr, _ := query.(string)
 		categoryStr, _ := category.(string)
 
-		products, err := toolEngine.SearchProducts(token, queryStr, categoryStr)
+		products, err := toolEngine.SearchProducts(context.Background(), token, queryStr, categoryStr)
 		if err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil
 		}
@@ -72,8 +82,9 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 		data, _ := json.Marshal(products)
 		return mcplib.NewToolResultText(string(data)), nil
 	})
+}
 
-	// Book product tool
+func registerBookTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 	bookTool := mcplib.NewTool("book_product",
 		mcplib.WithDescription("Book a product to show interest. Requires a valid JWT token."),
 		mcplib.WithString("token",
@@ -88,13 +99,13 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 			mcplib.Description("Optional note about why you're interested"),
 		),
 	)
-	s.AddTool(bookTool, func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+	s.AddTool(bookTool, func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		token, _ := req.RequireString("token")
 		productID, _ := req.RequireFloat("product_id")
 		note := req.GetArguments()["note"]
 		noteStr, _ := note.(string)
 
-		booking, err := toolEngine.BookProduct(token, int(productID), noteStr)
+		booking, err := toolEngine.BookProduct(context.Background(), token, int(productID), noteStr)
 		if err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil
 		}
@@ -102,6 +113,4 @@ func NewServer(toolEngine *tools.Engine) *mcpserver.MCPServer {
 		data, _ := json.Marshal(booking)
 		return mcplib.NewToolResultText(string(data)), nil
 	})
-
-	return s
 }
