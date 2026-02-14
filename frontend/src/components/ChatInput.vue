@@ -1,11 +1,10 @@
 <script setup>
 import { ref } from 'vue'
 
-const emit = defineEmits(['send'])
 const props = defineProps({
   disabled: { type: Boolean, default: false },
 })
-
+const emit = defineEmits(['send'])
 const message = ref('')
 
 function send() {
@@ -17,15 +16,22 @@ function send() {
 </script>
 
 <template>
-  <form @submit.prevent="send" class="flex gap-2 p-4 bg-base-200">
+  <form
+    class="flex gap-2 p-4 bg-base-200"
+    @submit.prevent="send"
+  >
     <input
       v-model="message"
       type="text"
       placeholder="Scrivi un messaggio..."
       class="input input-bordered flex-1"
       :disabled="disabled"
-    />
-    <button type="submit" class="btn btn-primary" :disabled="disabled || !message.trim()">
+    >
+    <button
+      type="submit"
+      class="btn btn-primary"
+      :disabled="disabled || !message.trim()"
+    >
       Invia
     </button>
   </form>

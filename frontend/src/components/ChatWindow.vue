@@ -20,14 +20,20 @@ watch(
 </script>
 
 <template>
-  <div ref="container" class="flex-1 overflow-y-auto p-4 space-y-2">
+  <div
+    ref="container"
+    class="flex-1 overflow-y-auto p-4 space-y-2"
+  >
     <ChatMessage
       v-for="(msg, i) in messages"
       :key="i"
       :role="msg.role"
       :content="msg.content"
     />
-    <div v-if="messages.length === 0" class="flex items-center justify-center h-full text-base-content/50">
+    <div
+      v-if="messages.length === 0"
+      class="flex items-center justify-center h-full text-base-content/50"
+    >
       <p>Inizia una conversazione!</p>
     </div>
   </div>

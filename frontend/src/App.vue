@@ -11,7 +11,10 @@ onUnmounted(disconnect)
 </script>
 
 <template>
-  <div class="flex flex-col h-screen bg-base-100" data-theme="dark">
+  <div
+    class="flex flex-col h-screen bg-base-100"
+    data-theme="dark"
+  >
     <div class="navbar bg-base-300 shadow-lg">
       <div class="flex-1">
         <span class="text-xl font-bold px-4">Agent Assistant</span>
@@ -19,6 +22,9 @@ onUnmounted(disconnect)
     </div>
 
     <ChatWindow :messages="messages" />
-    <ChatInput :disabled="isLoading" @send="send" />
+    <ChatInput
+      :disabled="isLoading"
+      @send="send"
+    />
   </div>
 </template>
