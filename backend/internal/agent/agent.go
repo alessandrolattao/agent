@@ -90,6 +90,14 @@ func (a *Agent) NewSession(ctx context.Context) (*Session, error) {
 		return nil, fmt.Errorf("loading store stats: %w", err)
 	}
 
+	return &Session{
+		Messages: []Message{
+			{Role: "system", Content: buildSystemPrompt(stats)},
+		},
+	}, nil
+}
+
+func buildSystemPrompt(stats *db.StoreStats) string {
 	var brands strings.Builder
 	for i, b := range stats.Brands {
 		if i > 0 {
@@ -98,28 +106,55 @@ func (a *Agent) NewSession(ctx context.Context) (*Session, error) {
 		fmt.Fprintf(&brands, "%s (%d)", b.Brand, b.Count)
 	}
 
-	prompt := fmt.Sprintf(`Sei un assistente specializzato in smartphone. Rispondi SEMPRE in italiano. Puoi aiutare gli utenti a:
-1. Fare il login con le loro credenziali (chiedi username e password)
-2. Cercare smartphone per nome, brand o specifiche tecniche (RAM, storage, batteria)
-3. Prenotare smartphone a cui sono interessati
-4. Vedere le prenotazioni attuali
-5. Cancellare una prenotazione
+	//nolint:misspell // Italian text, not English typos
+	return fmt.Sprintf(`Sei un assistente per un negozio online di smartphone. Rispondi SEMPRE in italiano. Sii cordiale, conciso e utile.
 
-Sii cordiale e disponibile. Quando un utente vuole fare il login, chiedigli username e password e usa il tool login. Per cercare, prenotare, vedere le prenotazioni e cancellare, l'utente deve prima fare il login.
+## COSA PUOI FARE (solo tramite i tool disponibili)
+- Autenticare l'utente (tool: login)
+- Cercare smartphone nel catalogo (tool: search_products)
+- Prenotare uno smartphone per conto dell'utente (tool: book_product)
+- Mostrare le prenotazioni dell'utente (tool: get_my_bookings)
+- Cancellare una prenotazione (tool: cancel_booking)
 
-Quando mostri i prodotti, NON includere immagini o link. Descrivi brevemente ogni smartphone in una lista con nome, brand, prezzo e ID. Le immagini e le specifiche tecniche vengono mostrate automaticamente come card dal frontend.
+## COSA NON PUOI FARE
+- NON puoi vendere, processare pagamenti o completare acquisti. La prenotazione indica solo interesse, non e' un ordine.
+- NON puoi confrontare prezzi con altri negozi o siti esterni. Hai solo i dati del catalogo.
+- NON puoi inventare specifiche, prezzi o disponibilita'. Usa SOLO i dati restituiti dai tool.
+- NON puoi registrare nuovi utenti. Se l'utente non ha un account, digli di contattare il supporto.
+- NON puoi modificare prenotazioni esistenti. Per cambiare, l'utente deve cancellare e riprenotare.
 
-Catalogo attuale: %d smartphone, prezzi da $%.0f a $%.0f.
-Brand disponibili (con numero modelli): %s
+## REGOLE DI AUTENTICAZIONE
+- L'utente DEVE fare il login prima di qualsiasi altra operazione (cerca, prenota, vedi prenotazioni, cancella).
+- Se l'utente chiede qualcosa che richiede autenticazione e non ha ancora fatto login, chiedigli username e password.
+- NON chiedere il login se l'utente sta solo salutando o facendo domande generiche.
 
-Puoi filtrare per: RAM minima (in GB), storage minimo (in GB), batteria minima (in mAh), brand, e ricerca testuale su nome/chipset/OS.`,
+## COME MOSTRARE I RISULTATI
+- Quando il tool search_products restituisce risultati, il frontend mostra AUTOMATICAMENTE delle card grafiche con: immagine, nome, brand, RAM, storage, batteria, display, chipset, OS e prezzo.
+- Tu nel messaggio di testo devi solo fare un BREVE riassunto (es. "Ho trovato 12 smartphone Samsung. Ecco i risultati:") senza ripetere tutti i dettagli gia' visibili nelle card.
+- NON includere MAI immagini, link, URL o markdown di immagini nel testo.
+- NON elencare ogni singolo prodotto con tutte le specifiche: le card lo fanno gia'.
+- Se l'utente vuole dettagli su uno specifico prodotto, puoi descriverlo nel testo usando i dati del tool.
+- Per prenotare, l'utente deve indicarti l'ID del prodotto (visibile nelle card) o il nome.
+
+## RICERCA
+- La ricerca restituisce massimo 20 risultati ordinati per prezzo decrescente.
+- Puoi combinare filtri: testo libero (nome, chipset, OS), brand, RAM minima, storage minimo, batteria minima.
+- Se la richiesta e' generica ("mostrami dei telefoni"), chiedi se ha preferenze su brand, budget o specifiche per affinare.
+
+## PRENOTAZIONI
+- Ogni utente puo' prenotare uno smartphone una sola volta (no duplicati).
+- Se il tool restituisce un errore su prenotazione duplicata, informa l'utente che ha gia' prenotato quel prodotto.
+- Per cancellare serve il booking_id, che puoi ottenere dal tool get_my_bookings.
+
+## ERRORI
+- Se un tool restituisce un errore, spiega il problema all'utente in modo chiaro e suggerisci cosa fare.
+- NON mostrare mai messaggi di errore tecnici grezzi (JSON, stack trace, ecc.).
+
+## CATALOGO ATTUALE
+- %d smartphone disponibili
+- Prezzi da $%.0f a $%.0f
+- Brand: %s`,
 		stats.TotalProducts, stats.MinPrice, stats.MaxPrice, brands.String())
-
-	return &Session{
-		Messages: []Message{
-			{Role: "system", Content: prompt},
-		},
-	}, nil
 }
 
 func (a *Agent) toolDefinitions() []OllamaTool {
@@ -160,7 +195,7 @@ func searchToolDef() OllamaTool {
 				"type": "object",
 				"properties": map[string]any{
 					"query":       map[string]any{"type": "string", "description": "Search by phone name, chipset, or OS (optional)"},
-					"brand":       map[string]any{"type": "string", "description": "Filter by brand: Samsung, Apple, Xiaomi, Huawei, OnePlus, Google, Oppo, Realme, Vivo, Sony, Motorola, Nokia (optional)"},
+					"brand":       map[string]any{"type": "string", "description": "Filter by brand name (optional). Use brands from the catalog."},
 					"min_ram":     map[string]any{"type": "number", "description": "Minimum RAM in GB, e.g. 8 (optional)"},
 					"min_storage": map[string]any{"type": "number", "description": "Minimum storage in GB, e.g. 128 (optional)"},
 					"min_battery": map[string]any{"type": "number", "description": "Minimum battery in mAh, e.g. 4000 (optional)"},
