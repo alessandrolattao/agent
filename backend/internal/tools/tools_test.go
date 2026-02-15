@@ -83,22 +83,11 @@ func TestLoginWrongPassword(t *testing.T) {
 	}
 }
 
-func TestSearchProductsUnauthenticated(t *testing.T) {
+func TestSearchProductsPublic(t *testing.T) {
 	e := setupTestTools(t)
 	ctx := context.Background()
 
-	_, err := e.SearchProducts(ctx, "", "", "", 0, 0, 0)
-	if err == nil || err.Error() != errNeedLogin {
-		t.Error("expected auth error")
-	}
-}
-
-func TestSearchProductsAuthenticated(t *testing.T) {
-	e := setupTestTools(t)
-	ctx := context.Background()
-
-	result, _ := e.Login(ctx, "test", "test")
-	products, err := e.SearchProducts(ctx, result.Token, "iphone", "", 0, 0, 0)
+	products, err := e.SearchProducts(ctx, db.SearchFilters{Query: "iphone"})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}

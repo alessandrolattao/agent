@@ -50,12 +50,27 @@ func (e *Engine) Login(ctx context.Context, username, password string) (*LoginRe
 	return &LoginResult{Token: token, Username: user.Username}, nil
 }
 
-// SearchProducts searches smartphones after validating authentication.
-func (e *Engine) SearchProducts(ctx context.Context, token, query, brand string, minRAM, minStorage, minBattery int) ([]db.Product, error) {
-	if _, err := e.requireAuth(token); err != nil {
-		return nil, err
+// SearchProducts searches smartphones (no authentication required).
+func (e *Engine) SearchProducts(ctx context.Context, f db.SearchFilters) ([]db.Product, error) {
+	return e.db.SearchProducts(ctx, f)
+}
+
+// GetProductDetails returns a single product by ID (no authentication required).
+func (e *Engine) GetProductDetails(ctx context.Context, id int) (*db.Product, error) {
+	return e.db.GetProductByID(ctx, id)
+}
+
+// CompareProducts returns multiple products by IDs for comparison (no authentication required).
+func (e *Engine) CompareProducts(ctx context.Context, ids []int) ([]db.Product, error) {
+	if len(ids) < 2 || len(ids) > 5 {
+		return nil, fmt.Errorf("compare requires 2-5 product IDs")
 	}
-	return e.db.SearchProducts(ctx, query, brand, minRAM, minStorage, minBattery)
+	return e.db.GetProductsByIDs(ctx, ids)
+}
+
+// GetPopularProducts returns the most booked products (no authentication required).
+func (e *Engine) GetPopularProducts(ctx context.Context, limit int) ([]db.PopularProduct, error) {
+	return e.db.GetPopularProducts(ctx, limit)
 }
 
 // BookProduct books a product after validating authentication.
