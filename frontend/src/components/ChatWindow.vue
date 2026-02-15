@@ -9,17 +9,22 @@ const props = defineProps({
 
 const container = ref(null)
 
+function scrollToBottom() {
+  if (container.value) {
+    container.value.scrollTo({
+      top: container.value.scrollHeight,
+      behavior: 'smooth',
+    })
+  }
+}
+
 watch(
-  () => props.messages.length,
+  () => props.messages,
   async () => {
     await nextTick()
-    if (container.value) {
-      container.value.scrollTo({
-        top: container.value.scrollHeight,
-        behavior: 'smooth',
-      })
-    }
+    scrollToBottom()
   },
+  { deep: true },
 )
 </script>
 
