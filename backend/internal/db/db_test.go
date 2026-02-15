@@ -79,12 +79,13 @@ func TestGetUserByUsername(t *testing.T) {
 	}
 }
 
+//nolint:funlen // comprehensive filter coverage
 func TestSearchProducts(t *testing.T) {
 	d := setupTestDB(t)
 	ctx := context.Background()
 
 	// Search by query (name)
-	products, err := d.SearchProducts(ctx, "iphone", "", 0, 0, 0)
+	products, err := d.SearchProducts(ctx, db.SearchFilters{Query: "iphone"})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -93,7 +94,7 @@ func TestSearchProducts(t *testing.T) {
 	}
 
 	// Search by brand
-	products, err = d.SearchProducts(ctx, "", "Samsung", 0, 0, 0)
+	products, err = d.SearchProducts(ctx, db.SearchFilters{Brand: "Samsung"})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -102,7 +103,7 @@ func TestSearchProducts(t *testing.T) {
 	}
 
 	// Search by min RAM
-	products, err = d.SearchProducts(ctx, "", "", 12, 0, 0)
+	products, err = d.SearchProducts(ctx, db.SearchFilters{MinRAM: 12})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -111,7 +112,7 @@ func TestSearchProducts(t *testing.T) {
 	}
 
 	// Search by min storage
-	products, err = d.SearchProducts(ctx, "", "", 0, 512, 0)
+	products, err = d.SearchProducts(ctx, db.SearchFilters{MinStorage: 512})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -120,7 +121,7 @@ func TestSearchProducts(t *testing.T) {
 	}
 
 	// Search by min battery
-	products, err = d.SearchProducts(ctx, "", "", 0, 0, 4000)
+	products, err = d.SearchProducts(ctx, db.SearchFilters{MinBattery: 4000})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -128,8 +129,17 @@ func TestSearchProducts(t *testing.T) {
 		t.Errorf("expected 1 product with >= 4000mAh, got %d", len(products))
 	}
 
+	// Search by price range
+	products, err = d.SearchProducts(ctx, db.SearchFilters{MinPrice: 1200, MaxPrice: 1300})
+	if err != nil {
+		t.Fatalf("search error: %v", err)
+	}
+	if len(products) != 1 {
+		t.Errorf("expected 1 product in price range 1200-1300, got %d", len(products))
+	}
+
 	// Search all
-	products, err = d.SearchProducts(ctx, "", "", 0, 0, 0)
+	products, err = d.SearchProducts(ctx, db.SearchFilters{})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -138,7 +148,7 @@ func TestSearchProducts(t *testing.T) {
 	}
 
 	// Search by chipset (via query)
-	products, err = d.SearchProducts(ctx, "Snapdragon", "", 0, 0, 0)
+	products, err = d.SearchProducts(ctx, db.SearchFilters{Query: "Snapdragon"})
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}

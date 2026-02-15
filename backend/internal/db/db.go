@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL driver
 )
@@ -100,15 +102,18 @@ type StoreStats struct {
 // GetStoreStats returns aggregate statistics about the product catalog.
 func (d *DB) GetStoreStats(ctx context.Context) (*StoreStats, error) {
 	var stats StoreStats
-	err := d.conn.QueryRowContext(ctx,
-		"SELECT COUNT(*), COALESCE(MIN(price), 0), COALESCE(MAX(price), 0) FROM products",
-	).Scan(&stats.TotalProducts, &stats.MinPrice, &stats.MaxPrice)
+	q1 := "SELECT COUNT(*), COALESCE(MIN(price), 0), COALESCE(MAX(price), 0) FROM products"
+	start := time.Now()
+	err := d.conn.QueryRowContext(ctx, q1).Scan(&stats.TotalProducts, &stats.MinPrice, &stats.MaxPrice)
+	logQuery(q1, nil, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
 
-	rows, err := d.conn.QueryContext(ctx,
-		"SELECT brand, COUNT(*) FROM products GROUP BY brand ORDER BY COUNT(*) DESC")
+	q2 := "SELECT brand, COUNT(*) FROM products GROUP BY brand ORDER BY COUNT(*) DESC"
+	start = time.Now()
+	rows, err := d.conn.QueryContext(ctx, q2)
+	logQuery(q2, nil, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
@@ -127,62 +132,99 @@ func (d *DB) GetStoreStats(ctx context.Context) (*StoreStats, error) {
 	return &stats, nil
 }
 
+// pq converts a Go int slice into a format pgx accepts for ANY($1) queries.
+func pq(ids []int) any {
+	return ids
+}
+
+func logQuery(query string, args []any, dur time.Duration) {
+	log.Printf("[SQL] %s | args=%v | %s", query, args, dur.Round(time.Microsecond))
+}
+
 // Exec executes a query without returning any rows.
 func (d *DB) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return d.conn.ExecContext(ctx, query, args...)
+	start := time.Now()
+	res, err := d.conn.ExecContext(ctx, query, args...)
+	logQuery(query, args, time.Since(start))
+	return res, err
 }
 
 // GetUserByUsername retrieves a user by username.
 func (d *DB) GetUserByUsername(ctx context.Context, username string) (*User, error) {
 	var u User
-	err := d.conn.QueryRowContext(ctx,
-		"SELECT id, username, password_hash, full_name FROM users WHERE username = $1",
-		username,
-	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.FullName)
+	q := "SELECT id, username, password_hash, full_name FROM users WHERE username = $1"
+	start := time.Now()
+	err := d.conn.QueryRowContext(ctx, q, username).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.FullName)
+	logQuery(q, []any{username}, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
 	return &u, nil
 }
 
+// SearchFilters holds optional search parameters.
+type SearchFilters struct {
+	Query      string
+	Brand      string
+	MinRAM     int
+	MinStorage int
+	MinBattery int
+	MinPrice   float64
+	MaxPrice   float64
+}
+
 // SearchProducts searches smartphones with flexible filters.
-func (d *DB) SearchProducts(ctx context.Context, query, brand string, minRAM, minStorage, minBattery int) ([]Product, error) {
+//
+//nolint:funlen,cyclop // query builder with many optional filters
+func (d *DB) SearchProducts(ctx context.Context, f SearchFilters) ([]Product, error) {
 	q := `SELECT id, name, brand, price, ram_gb, storage_gb, battery_mah,
 	      display_size, display_res, os, camera, chipset, image_url
 	      FROM products WHERE 1=1`
 	args := []any{}
 	n := 0
 
-	if query != "" {
+	if f.Query != "" {
 		n++
-		like := "%" + query + "%"
+		like := "%" + f.Query + "%"
 		q += fmt.Sprintf(" AND (name ILIKE $%d OR chipset ILIKE $%d OR os ILIKE $%d)", n, n, n)
 		args = append(args, like)
 	}
-	if brand != "" {
+	if f.Brand != "" {
 		n++
 		q += fmt.Sprintf(" AND brand ILIKE $%d", n)
-		args = append(args, "%"+brand+"%")
+		args = append(args, "%"+f.Brand+"%")
 	}
-	if minRAM > 0 {
+	if f.MinRAM > 0 {
 		n++
 		q += fmt.Sprintf(" AND ram_gb >= $%d", n)
-		args = append(args, minRAM)
+		args = append(args, f.MinRAM)
 	}
-	if minStorage > 0 {
+	if f.MinStorage > 0 {
 		n++
 		q += fmt.Sprintf(" AND storage_gb >= $%d", n)
-		args = append(args, minStorage)
+		args = append(args, f.MinStorage)
 	}
-	if minBattery > 0 {
+	if f.MinBattery > 0 {
 		n++
 		q += fmt.Sprintf(" AND battery_mah >= $%d", n)
-		args = append(args, minBattery)
+		args = append(args, f.MinBattery)
+	}
+	if f.MinPrice > 0 {
+		n++
+		q += fmt.Sprintf(" AND price >= $%d", n)
+		args = append(args, f.MinPrice)
+	}
+	if f.MaxPrice > 0 {
+		n++
+		q += fmt.Sprintf(" AND price <= $%d", n)
+		args = append(args, f.MaxPrice)
 	}
 
 	q += " ORDER BY price DESC LIMIT 20"
 
+	start := time.Now()
 	rows, err := d.conn.QueryContext(ctx, q, args...)
+	logQuery(q, args, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
@@ -204,17 +246,94 @@ func (d *DB) SearchProducts(ctx context.Context, query, brand string, minRAM, mi
 	return products, nil
 }
 
+// GetProductsByIDs retrieves multiple products by their IDs.
+func (d *DB) GetProductsByIDs(ctx context.Context, ids []int) ([]Product, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	q := `SELECT id, name, brand, price, ram_gb, storage_gb, battery_mah,
+	      display_size, display_res, os, camera, chipset, image_url
+	      FROM products WHERE id = ANY($1)`
+	start := time.Now()
+	rows, err := d.conn.QueryContext(ctx, q, pq(ids))
+	logQuery(q, []any{ids}, time.Since(start))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var products []Product
+	for rows.Next() {
+		var p Product
+		if err := rows.Scan(&p.ID, &p.Name, &p.Brand, &p.Price,
+			&p.RAMGB, &p.StorageGB, &p.BatteryMAh,
+			&p.DisplayIn, &p.DisplayRes, &p.OS, &p.Camera, &p.Chipset, &p.ImageURL); err != nil {
+			return nil, err
+		}
+		products = append(products, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return products, nil
+}
+
+// PopularProduct extends Product with a booking count.
+type PopularProduct struct {
+	Product
+	BookingCount int `json:"booking_count"`
+}
+
+// GetPopularProducts returns the most booked products.
+func (d *DB) GetPopularProducts(ctx context.Context, limit int) ([]PopularProduct, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	q := `SELECT p.id, p.name, p.brand, p.price, p.ram_gb, p.storage_gb, p.battery_mah,
+	      p.display_size, p.display_res, p.os, p.camera, p.chipset, p.image_url,
+	      COUNT(b.id) AS booking_count
+	      FROM products p
+	      JOIN bookings b ON b.product_id = p.id
+	      GROUP BY p.id
+	      ORDER BY booking_count DESC
+	      LIMIT $1`
+	start := time.Now()
+	rows, err := d.conn.QueryContext(ctx, q, limit)
+	logQuery(q, []any{limit}, time.Since(start))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var products []PopularProduct
+	for rows.Next() {
+		var pp PopularProduct
+		if err := rows.Scan(&pp.ID, &pp.Name, &pp.Brand, &pp.Price,
+			&pp.RAMGB, &pp.StorageGB, &pp.BatteryMAh,
+			&pp.DisplayIn, &pp.DisplayRes, &pp.OS, &pp.Camera, &pp.Chipset, &pp.ImageURL,
+			&pp.BookingCount); err != nil {
+			return nil, err
+		}
+		products = append(products, pp)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return products, nil
+}
+
 // GetProductByID retrieves a single product by its ID.
 func (d *DB) GetProductByID(ctx context.Context, id int) (*Product, error) {
 	var p Product
-	err := d.conn.QueryRowContext(ctx,
-		`SELECT id, name, brand, price, ram_gb, storage_gb, battery_mah,
+	q := `SELECT id, name, brand, price, ram_gb, storage_gb, battery_mah,
 		 display_size, display_res, os, camera, chipset, image_url
-		 FROM products WHERE id = $1`,
-		id,
-	).Scan(&p.ID, &p.Name, &p.Brand, &p.Price,
+		 FROM products WHERE id = $1`
+	start := time.Now()
+	err := d.conn.QueryRowContext(ctx, q, id).Scan(&p.ID, &p.Name, &p.Brand, &p.Price,
 		&p.RAMGB, &p.StorageGB, &p.BatteryMAh,
 		&p.DisplayIn, &p.DisplayRes, &p.OS, &p.Camera, &p.Chipset, &p.ImageURL)
+	logQuery(q, []any{id}, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
@@ -224,10 +343,10 @@ func (d *DB) GetProductByID(ctx context.Context, id int) (*Product, error) {
 // CreateBooking creates a new booking for a user and product.
 func (d *DB) CreateBooking(ctx context.Context, userID, productID int, note string) (*Booking, error) {
 	var id int
-	err := d.conn.QueryRowContext(ctx,
-		"INSERT INTO bookings (user_id, product_id, note) VALUES ($1, $2, $3) RETURNING id",
-		userID, productID, note,
-	).Scan(&id)
+	q := "INSERT INTO bookings (user_id, product_id, note) VALUES ($1, $2, $3) RETURNING id"
+	start := time.Now()
+	err := d.conn.QueryRowContext(ctx, q, userID, productID, note).Scan(&id)
+	logQuery(q, []any{userID, productID, note}, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
@@ -236,10 +355,10 @@ func (d *DB) CreateBooking(ctx context.Context, userID, productID int, note stri
 
 // GetBookingsByUser retrieves all bookings for a given user.
 func (d *DB) GetBookingsByUser(ctx context.Context, userID int) ([]Booking, error) {
-	rows, err := d.conn.QueryContext(ctx,
-		"SELECT id, user_id, product_id, note, created_at FROM bookings WHERE user_id = $1",
-		userID,
-	)
+	q := "SELECT id, user_id, product_id, note, created_at FROM bookings WHERE user_id = $1"
+	start := time.Now()
+	rows, err := d.conn.QueryContext(ctx, q, userID)
+	logQuery(q, []any{userID}, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
@@ -261,14 +380,14 @@ func (d *DB) GetBookingsByUser(ctx context.Context, userID int) ([]Booking, erro
 
 // GetBookingsWithProducts retrieves all bookings for a user joined with product details.
 func (d *DB) GetBookingsWithProducts(ctx context.Context, userID int) ([]BookingWithProduct, error) {
-	rows, err := d.conn.QueryContext(ctx,
-		`SELECT b.id, p.id, p.name, p.brand, p.price, b.note, b.created_at
+	q := `SELECT b.id, p.id, p.name, p.brand, p.price, b.note, b.created_at
 		 FROM bookings b
 		 JOIN products p ON b.product_id = p.id
 		 WHERE b.user_id = $1
-		 ORDER BY b.created_at DESC`,
-		userID,
-	)
+		 ORDER BY b.created_at DESC`
+	start := time.Now()
+	rows, err := d.conn.QueryContext(ctx, q, userID)
+	logQuery(q, []any{userID}, time.Since(start))
 	if err != nil {
 		return nil, err
 	}
@@ -290,10 +409,10 @@ func (d *DB) GetBookingsWithProducts(ctx context.Context, userID int) ([]Booking
 
 // DeleteBooking deletes a booking by ID, ensuring it belongs to the given user.
 func (d *DB) DeleteBooking(ctx context.Context, bookingID, userID int) error {
-	res, err := d.conn.ExecContext(ctx,
-		"DELETE FROM bookings WHERE id = $1 AND user_id = $2",
-		bookingID, userID,
-	)
+	q := "DELETE FROM bookings WHERE id = $1 AND user_id = $2"
+	start := time.Now()
+	res, err := d.conn.ExecContext(ctx, q, bookingID, userID)
+	logQuery(q, []any{bookingID, userID}, time.Since(start))
 	if err != nil {
 		return err
 	}
