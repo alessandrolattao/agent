@@ -12,11 +12,11 @@ onUnmounted(disconnect)
 
 <template>
   <div
-    class="flex flex-col h-dvh bg-base-200"
+    class="flex flex-col h-dvh bg-base-200 relative"
     data-theme="dark"
   >
     <!-- Navbar -->
-    <header class="flex items-center justify-between bg-base-300/80 backdrop-blur-lg border-b border-base-content/5 px-4 h-12 shrink-0">
+    <header class="flex items-center justify-between bg-base-300/80 backdrop-blur-lg border-b border-base-content/5 px-4 h-12 shrink-0 z-20">
       <div class="flex items-center gap-2">
         <div class="w-6 h-6 rounded-md bg-gradient-to-br from-primary to-secondary flex items-center justify-center">
           <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -24,6 +24,7 @@ onUnmounted(disconnect)
           </svg>
         </div>
         <span class="text-sm font-semibold">Agent Assistant</span>
+        <span v-if="isConnected" class="w-2 h-2 rounded-full bg-success animate-pulse" />
       </div>
       <div class="flex items-center gap-2">
         <button
@@ -36,13 +37,6 @@ onUnmounted(disconnect)
           </svg>
           Nuova chat
         </button>
-      <div
-        class="badge badge-sm gap-1.5"
-        :class="isConnected ? 'badge-success' : 'badge-error'"
-      >
-        <span class="w-1.5 h-1.5 rounded-full animate-pulse" :class="isConnected ? 'bg-success-content' : 'bg-error-content'" />
-        {{ isConnected ? 'Online' : 'Offline' }}
-      </div>
       </div>
     </header>
 
@@ -57,5 +51,38 @@ onUnmounted(disconnect)
       :disabled="isLoading || !isConnected"
       @send="send"
     />
+
+    <!-- Offline overlay -->
+    <Transition name="fade">
+      <div
+        v-if="!isConnected"
+        class="absolute inset-0 z-10 flex items-center justify-center bg-base-300/80 backdrop-blur-sm"
+      >
+        <div class="flex flex-col items-center gap-4 text-center px-6">
+          <div class="w-16 h-16 rounded-full bg-error/10 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8 text-error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8.288 15.038a5.25 5.25 0 0 1 7.424 0M5.106 11.856c3.807-3.808 9.98-3.808 13.788 0M1.924 8.674c5.565-5.565 14.587-5.565 20.152 0" />
+              <path d="M12.53 18.22l-.53.53-.53-.53a.75.75 0 0 1 1.06 0Z" />
+            </svg>
+          </div>
+          <div>
+            <h3 class="text-lg font-semibold text-base-content mb-1">Connessione persa</h3>
+            <p class="text-sm text-base-content/50">Riconnessione in corso...</p>
+          </div>
+          <span class="loading loading-ring loading-md text-primary" />
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>
+
+<style scoped>
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+</style>
