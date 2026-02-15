@@ -24,14 +24,14 @@ func main() {
 
 func run() error {
 	// Config
-	dbPath := envOr("DB_PATH", "data/agent.db")
+	dsn := envOr("DATABASE_URL", "postgres://agent:agent@localhost:5432/agent?sslmode=disable")
 	jwtSecret := envOr("JWT_SECRET", "change-me-in-production")
 	ollamaURL := envOr("OLLAMA_URL", "http://localhost:11434")
 	model := envOr("OLLAMA_MODEL", "llama3.1:8b")
 	addr := envOr("ADDR", ":8080")
 
 	// Init database
-	database, err := db.New(dbPath)
+	database, err := db.New(dsn)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
@@ -51,7 +51,7 @@ func run() error {
 
 	log.Printf("server starting on %s", addr)
 	log.Printf("ollama: %s (model: %s)", ollamaURL, model)
-	log.Printf("database: %s", dbPath)
+	log.Printf("database: postgres")
 
 	httpServer := &http.Server{
 		Addr:         addr,
