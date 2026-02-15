@@ -62,7 +62,11 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = conn.Close() }()
 
-	session := agent.NewSession()
+	session, err := s.agent.NewSession(r.Context())
+	if err != nil {
+		log.Printf("session creation error: %v", err)
+		return
+	}
 	var writeMu sync.Mutex
 
 	log.Printf("client connected: %s", conn.RemoteAddr())

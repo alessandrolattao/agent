@@ -83,6 +83,50 @@ func (d *DB) Conn() *sql.DB {
 	return d.conn
 }
 
+// BrandCount holds a brand name and its product count.
+type BrandCount struct {
+	Brand string `json:"brand"`
+	Count int    `json:"count"`
+}
+
+// StoreStats holds aggregate info about the product catalog.
+type StoreStats struct {
+	TotalProducts int          `json:"total_products"`
+	Brands        []BrandCount `json:"brands"`
+	MinPrice      float64      `json:"min_price"`
+	MaxPrice      float64      `json:"max_price"`
+}
+
+// GetStoreStats returns aggregate statistics about the product catalog.
+func (d *DB) GetStoreStats(ctx context.Context) (*StoreStats, error) {
+	var stats StoreStats
+	err := d.conn.QueryRowContext(ctx,
+		"SELECT COUNT(*), COALESCE(MIN(price), 0), COALESCE(MAX(price), 0) FROM products",
+	).Scan(&stats.TotalProducts, &stats.MinPrice, &stats.MaxPrice)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := d.conn.QueryContext(ctx,
+		"SELECT brand, COUNT(*) FROM products GROUP BY brand ORDER BY COUNT(*) DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var bc BrandCount
+		if err := rows.Scan(&bc.Brand, &bc.Count); err != nil {
+			return nil, err
+		}
+		stats.Brands = append(stats.Brands, bc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return &stats, nil
+}
+
 // Exec executes a query without returning any rows.
 func (d *DB) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	return d.conn.ExecContext(ctx, query, args...)

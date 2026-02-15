@@ -26,6 +26,11 @@ func New(database *db.DB, a *auth.Auth) *Engine {
 	return &Engine{db: database, auth: a}
 }
 
+// GetStoreStats returns aggregate info about the catalog (no auth required).
+func (e *Engine) GetStoreStats(ctx context.Context) (*db.StoreStats, error) {
+	return e.db.GetStoreStats(ctx)
+}
+
 // Login authenticates a user and returns a JWT token.
 func (e *Engine) Login(ctx context.Context, username, password string) (*LoginResult, error) {
 	user, err := e.db.GetUserByUsername(ctx, username)

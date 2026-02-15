@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/alessandrolattao/agent/internal/db"
 	"github.com/alessandrolattao/agent/internal/tools"
@@ -81,13 +82,23 @@ func New(ollamaURL, model string, toolEngine *tools.Engine) *Agent {
 	}
 }
 
-// NewSession creates a new conversation session with a system prompt.
-func NewSession() *Session {
-	return &Session{
-		Messages: []Message{
-			{
-				Role: "system",
-				Content: `Sei un assistente specializzato in smartphone. Rispondi SEMPRE in italiano. Puoi aiutare gli utenti a:
+// NewSession creates a new conversation session with a dynamic system prompt
+// built from the current store catalog.
+func (a *Agent) NewSession(ctx context.Context) (*Session, error) {
+	stats, err := a.tools.GetStoreStats(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("loading store stats: %w", err)
+	}
+
+	var brands strings.Builder
+	for i, b := range stats.Brands {
+		if i > 0 {
+			brands.WriteString(", ")
+		}
+		fmt.Fprintf(&brands, "%s (%d)", b.Brand, b.Count)
+	}
+
+	prompt := fmt.Sprintf(`Sei un assistente specializzato in smartphone. Rispondi SEMPRE in italiano. Puoi aiutare gli utenti a:
 1. Fare il login con le loro credenziali (chiedi username e password)
 2. Cercare smartphone per nome, brand o specifiche tecniche (RAM, storage, batteria)
 3. Prenotare smartphone a cui sono interessati
@@ -98,12 +109,17 @@ Sii cordiale e disponibile. Quando un utente vuole fare il login, chiedigli user
 
 Quando mostri i prodotti, NON includere immagini o link. Descrivi brevemente ogni smartphone in una lista con nome, brand, prezzo e ID. Le immagini e le specifiche tecniche vengono mostrate automaticamente come card dal frontend.
 
-Brand disponibili: Samsung, Apple, Xiaomi, Huawei, OnePlus, Google, Oppo, Realme, Vivo, Sony, Motorola, Nokia
+Catalogo attuale: %d smartphone, prezzi da $%.0f a $%.0f.
+Brand disponibili (con numero modelli): %s
 
 Puoi filtrare per: RAM minima (in GB), storage minimo (in GB), batteria minima (in mAh), brand, e ricerca testuale su nome/chipset/OS.`,
-			},
+		stats.TotalProducts, stats.MinPrice, stats.MaxPrice, brands.String())
+
+	return &Session{
+		Messages: []Message{
+			{Role: "system", Content: prompt},
 		},
-	}
+	}, nil
 }
 
 func (a *Agent) toolDefinitions() []OllamaTool {

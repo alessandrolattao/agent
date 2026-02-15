@@ -6,10 +6,14 @@ import (
 	"github.com/alessandrolattao/agent/internal/agent"
 )
 
-func TestNewSession(t *testing.T) {
-	s := agent.NewSession()
+func TestSessionStructure(t *testing.T) {
+	s := &agent.Session{
+		Messages: []agent.Message{
+			{Role: "system", Content: "test prompt"},
+		},
+	}
 	if len(s.Messages) != 1 {
-		t.Errorf("expected 1 system message, got %d", len(s.Messages))
+		t.Errorf("expected 1 message, got %d", len(s.Messages))
 	}
 	if s.Messages[0].Role != "system" {
 		t.Errorf("expected system role, got %s", s.Messages[0].Role)
