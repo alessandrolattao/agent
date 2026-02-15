@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/alessandrolattao/agent/internal/agent"
@@ -28,6 +29,7 @@ func run() error {
 	jwtSecret := envOr("JWT_SECRET", "change-me-in-production")
 	ollamaURL := envOr("OLLAMA_URL", "http://localhost:11434")
 	model := envOr("OLLAMA_MODEL", "llama3.1:8b")
+	numThreads, _ := strconv.Atoi(envOr("OLLAMA_THREADS", "0"))
 	addr := envOr("ADDR", ":8080")
 
 	// Init database
@@ -44,13 +46,13 @@ func run() error {
 	toolEngine := tools.New(database, a)
 
 	// Init agent
-	ag := agent.New(ollamaURL, model, toolEngine)
+	ag := agent.New(ollamaURL, model, numThreads, toolEngine)
 
 	// Init HTTP server
 	srv := httpapi.NewServer(ag)
 
 	log.Printf("server starting on %s", addr)
-	log.Printf("ollama: %s (model: %s)", ollamaURL, model)
+	log.Printf("ollama: %s (model: %s, threads: %d)", ollamaURL, model, numThreads)
 	log.Printf("database: postgres")
 
 	httpServer := &http.Server{
