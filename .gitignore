@@ -1,9 +1,7 @@
 # Binaries
 bin/
 *.exe
-
-# Database
-backend/data/agent.db
+backend/tmp/
 
 # Frontend
 node_modules/
@@ -18,3 +16,6 @@ frontend/dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# Playwright MCP
+.playwright-mcp/
