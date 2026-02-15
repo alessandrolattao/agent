@@ -8,6 +8,7 @@ import (
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
+	"github.com/alessandrolattao/agent/internal/db"
 	"github.com/alessandrolattao/agent/internal/tools"
 )
 
@@ -56,16 +57,12 @@ func registerLoginTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 
 func registerSearchTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 	searchTool := mcplib.NewTool("search_products",
-		mcplib.WithDescription("Search smartphones by name, brand, or specs. Requires a valid JWT token."),
-		mcplib.WithString("token",
-			mcplib.Required(),
-			mcplib.Description("JWT authentication token"),
-		),
+		mcplib.WithDescription("Search smartphones by name, brand, or specs. No authentication required."),
 		mcplib.WithString("query",
 			mcplib.Description("Search by phone name, chipset, or OS"),
 		),
 		mcplib.WithString("brand",
-			mcplib.Description("Filter by brand: Samsung, Apple, Xiaomi, Huawei, OnePlus, Google, etc."),
+			mcplib.Description("Filter by brand name"),
 		),
 		mcplib.WithNumber("min_ram",
 			mcplib.Description("Minimum RAM in GB"),
@@ -76,17 +73,26 @@ func registerSearchTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 		mcplib.WithNumber("min_battery",
 			mcplib.Description("Minimum battery in mAh"),
 		),
+		mcplib.WithNumber("min_price",
+			mcplib.Description("Minimum price in dollars"),
+		),
+		mcplib.WithNumber("max_price",
+			mcplib.Description("Maximum price in dollars"),
+		),
 	)
 	s.AddTool(searchTool, func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-		token, _ := req.RequireString("token")
 		args := req.GetArguments()
-		queryStr, _ := args["query"].(string)
-		brandStr, _ := args["brand"].(string)
-		minRAM, _ := args["min_ram"].(float64)
-		minStorage, _ := args["min_storage"].(float64)
-		minBattery, _ := args["min_battery"].(float64)
+		f := db.SearchFilters{
+			Query:      strMCP(args, "query"),
+			Brand:      strMCP(args, "brand"),
+			MinRAM:     int(floatMCP(args, "min_ram")),
+			MinStorage: int(floatMCP(args, "min_storage")),
+			MinBattery: int(floatMCP(args, "min_battery")),
+			MinPrice:   floatMCP(args, "min_price"),
+			MaxPrice:   floatMCP(args, "max_price"),
+		}
 
-		products, err := toolEngine.SearchProducts(context.Background(), token, queryStr, brandStr, int(minRAM), int(minStorage), int(minBattery))
+		products, err := toolEngine.SearchProducts(context.Background(), f)
 		if err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil
 		}
@@ -94,6 +100,16 @@ func registerSearchTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 		data, _ := json.Marshal(products)
 		return mcplib.NewToolResultText(string(data)), nil
 	})
+}
+
+func floatMCP(args map[string]any, key string) float64 {
+	v, _ := args[key].(float64)
+	return v
+}
+
+func strMCP(args map[string]any, key string) string {
+	v, _ := args[key].(string)
+	return v
 }
 
 func registerBookTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
