@@ -64,10 +64,18 @@ export function useChat() {
     ws.send(JSON.stringify({ type: 'message', content: text }))
   }
 
+  function reset() {
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    if (ws) ws.close()
+    messages.value = []
+    isLoading.value = false
+    connect()
+  }
+
   function disconnect() {
     if (reconnectTimer) clearTimeout(reconnectTimer)
     if (ws) ws.close()
   }
 
-  return { messages, isLoading, isConnected, connect, send, disconnect }
+  return { messages, isLoading, isConnected, connect, send, disconnect, reset }
 }

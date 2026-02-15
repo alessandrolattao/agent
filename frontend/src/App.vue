@@ -4,7 +4,7 @@ import ChatWindow from './components/ChatWindow.vue'
 import ChatInput from './components/ChatInput.vue'
 import { useChat } from './composables/useChat.js'
 
-const { messages, isLoading, isConnected, connect, send, disconnect } = useChat()
+const { messages, isLoading, isConnected, connect, send, disconnect, reset } = useChat()
 
 onMounted(connect)
 onUnmounted(disconnect)
@@ -25,12 +25,24 @@ onUnmounted(disconnect)
         </div>
         <span class="text-sm font-semibold">Agent Assistant</span>
       </div>
+      <div class="flex items-center gap-2">
+        <button
+          class="btn btn-outline btn-sm gap-1.5"
+          :disabled="!isConnected || messages.length === 0"
+          @click="reset"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 0 1-9.201 2.466l-.312-.311h2.433a.75.75 0 0 0 0-1.5H4.598a.75.75 0 0 0-.75.75v3.634a.75.75 0 0 0 1.5 0v-2.033l.312.311a7 7 0 0 0 11.712-3.138.75.75 0 0 0-1.449-.39Zm-10.624-2.85a5.5 5.5 0 0 1 9.201-2.465l.312.31H11.77a.75.75 0 0 0 0 1.5h3.634a.75.75 0 0 0 .75-.75V3.535a.75.75 0 0 0-1.5 0v2.033l-.312-.311A7 7 0 0 0 2.628 8.395a.75.75 0 0 0 1.449.39l.611.789Z" clip-rule="evenodd" />
+          </svg>
+          Nuova chat
+        </button>
       <div
         class="badge badge-sm gap-1.5"
         :class="isConnected ? 'badge-success' : 'badge-error'"
       >
         <span class="w-1.5 h-1.5 rounded-full animate-pulse" :class="isConnected ? 'bg-success-content' : 'bg-error-content'" />
         {{ isConnected ? 'Online' : 'Offline' }}
+      </div>
       </div>
     </header>
 
