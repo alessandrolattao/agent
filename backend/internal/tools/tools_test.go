@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -16,22 +17,33 @@ const errNeedLogin = "you need to login first"
 func setupTestTools(t *testing.T) *tools.Engine {
 	t.Helper()
 
-	database, err := db.New(":memory:")
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set, skipping tools tests")
+	}
+
+	database, err := db.New(dsn)
 	if err != nil {
 		t.Fatalf("db error: %v", err)
 	}
 
 	ctx := context.Background()
 
+	// Clean tables
+	_, _ = database.Exec(ctx, "DELETE FROM bookings")
+	_, _ = database.Exec(ctx, "DELETE FROM products")
+	_, _ = database.Exec(ctx, "DELETE FROM users")
+
 	// Seed test data
 	hash, _ := bcrypt.GenerateFromPassword([]byte("test"), bcrypt.DefaultCost)
-	_, err = database.Exec(ctx, "INSERT INTO users (username, password_hash, full_name) VALUES (?, ?, ?)",
+	_, err = database.Exec(ctx, "INSERT INTO users (username, password_hash, full_name) VALUES ($1, $2, $3)",
 		"test", string(hash), "Test User")
 	if err != nil {
 		t.Fatalf("seed user error: %v", err)
 	}
-	_, err = database.Exec(ctx, "INSERT INTO products (name, description, category, price, stock) VALUES (?, ?, ?, ?, ?)",
-		"MacBook Pro", "M3 Pro laptop", "electronics", 1999.99, 10)
+	_, err = database.Exec(ctx, `INSERT INTO products (name, brand, price, ram_gb, storage_gb, battery_mah, display_size, display_res, os, camera, chipset, image_url)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		"iPhone 15 Pro", "Apple", 1199.00, 8, 256, 3274, 6.1, "2556x1179", "iOS 17", "48MP", "A17 Pro", "")
 	if err != nil {
 		t.Fatalf("seed product error: %v", err)
 	}
@@ -39,7 +51,12 @@ func setupTestTools(t *testing.T) *tools.Engine {
 	a := auth.New("test-secret")
 	e := tools.New(database, a)
 
-	t.Cleanup(func() { _ = database.Close() })
+	t.Cleanup(func() {
+		_, _ = database.Exec(ctx, "DELETE FROM bookings")
+		_, _ = database.Exec(ctx, "DELETE FROM products")
+		_, _ = database.Exec(ctx, "DELETE FROM users")
+		_ = database.Close()
+	})
 	return e
 }
 
@@ -70,7 +87,7 @@ func TestSearchProductsUnauthenticated(t *testing.T) {
 	e := setupTestTools(t)
 	ctx := context.Background()
 
-	_, err := e.SearchProducts(ctx, "", "", "")
+	_, err := e.SearchProducts(ctx, "", "", "", 0, 0, 0)
 	if err == nil || err.Error() != errNeedLogin {
 		t.Error("expected auth error")
 	}
@@ -81,7 +98,7 @@ func TestSearchProductsAuthenticated(t *testing.T) {
 	ctx := context.Background()
 
 	result, _ := e.Login(ctx, "test", "test")
-	products, err := e.SearchProducts(ctx, result.Token, "macbook", "")
+	products, err := e.SearchProducts(ctx, result.Token, "iphone", "", 0, 0, 0)
 	if err != nil {
 		t.Fatalf("search error: %v", err)
 	}
@@ -120,7 +137,6 @@ func TestGetMyBookingsAuthenticated(t *testing.T) {
 
 	result, _ := e.Login(ctx, "test", "test")
 
-	// Book a product first
 	_, err := e.BookProduct(ctx, result.Token, 1, "interested")
 	if err != nil {
 		t.Fatalf("book error: %v", err)
@@ -133,8 +149,8 @@ func TestGetMyBookingsAuthenticated(t *testing.T) {
 	if len(bookings) != 1 {
 		t.Errorf("expected 1 booking, got %d", len(bookings))
 	}
-	if bookings[0].ProductName != "MacBook Pro" {
-		t.Errorf("expected product name 'MacBook Pro', got '%s'", bookings[0].ProductName)
+	if bookings[0].ProductName != "iPhone 15 Pro" {
+		t.Errorf("expected product name 'iPhone 15 Pro', got '%s'", bookings[0].ProductName)
 	}
 }
 
@@ -164,7 +180,6 @@ func TestCancelBookingAuthenticated(t *testing.T) {
 		t.Fatalf("cancel error: %v", err)
 	}
 
-	// Verify it's gone
 	bookings, err := e.GetMyBookings(ctx, result.Token)
 	if err != nil {
 		t.Fatalf("get bookings error: %v", err)

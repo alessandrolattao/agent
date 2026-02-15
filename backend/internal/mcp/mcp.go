@@ -56,27 +56,37 @@ func registerLoginTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 
 func registerSearchTool(s *mcpserver.MCPServer, toolEngine *tools.Engine) {
 	searchTool := mcplib.NewTool("search_products",
-		mcplib.WithDescription("Search products by name or category. Requires a valid JWT token."),
+		mcplib.WithDescription("Search smartphones by name, brand, or specs. Requires a valid JWT token."),
 		mcplib.WithString("token",
 			mcplib.Required(),
 			mcplib.Description("JWT authentication token"),
 		),
 		mcplib.WithString("query",
-			mcplib.Description("Search by product name"),
+			mcplib.Description("Search by phone name, chipset, or OS"),
 		),
-		mcplib.WithString("category",
-			mcplib.Description("Filter by category: electronics, home, clothing, sports, books"),
+		mcplib.WithString("brand",
+			mcplib.Description("Filter by brand: Samsung, Apple, Xiaomi, Huawei, OnePlus, Google, etc."),
+		),
+		mcplib.WithNumber("min_ram",
+			mcplib.Description("Minimum RAM in GB"),
+		),
+		mcplib.WithNumber("min_storage",
+			mcplib.Description("Minimum storage in GB"),
+		),
+		mcplib.WithNumber("min_battery",
+			mcplib.Description("Minimum battery in mAh"),
 		),
 	)
 	s.AddTool(searchTool, func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		token, _ := req.RequireString("token")
-		query := req.GetArguments()["query"]
-		category := req.GetArguments()["category"]
+		args := req.GetArguments()
+		queryStr, _ := args["query"].(string)
+		brandStr, _ := args["brand"].(string)
+		minRAM, _ := args["min_ram"].(float64)
+		minStorage, _ := args["min_storage"].(float64)
+		minBattery, _ := args["min_battery"].(float64)
 
-		queryStr, _ := query.(string)
-		categoryStr, _ := category.(string)
-
-		products, err := toolEngine.SearchProducts(context.Background(), token, queryStr, categoryStr)
+		products, err := toolEngine.SearchProducts(context.Background(), token, queryStr, brandStr, int(minRAM), int(minStorage), int(minBattery))
 		if err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil
 		}

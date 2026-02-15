@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/alessandrolattao/agent/internal/agent"
+	"github.com/alessandrolattao/agent/internal/db"
 )
 
 // Server is the HTTP/WebSocket server for the agent API.
@@ -20,8 +21,9 @@ type Server struct {
 
 // WSMessage represents a WebSocket message exchanged with the client.
 type WSMessage struct {
-	Type    string `json:"type"`
-	Content string `json:"content"`
+	Type     string       `json:"type"`
+	Content  string       `json:"content"`
+	Products []db.Product `json:"products,omitempty"`
 }
 
 // NewServer creates a new API server backed by the given agent.
@@ -43,10 +45,6 @@ func (s *Server) SetupRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/chat/ws", s.handleWebSocket)
 	mux.HandleFunc("/api/health", s.handleHealth)
-
-	// Serve Vue frontend static files
-	fs := http.FileServer(http.Dir("frontend/dist"))
-	mux.Handle("/", fs)
 
 	return mux
 }
@@ -82,17 +80,13 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		response, err := s.agent.Chat(session, msg.Content, func(chunk string) {
-			writeMu.Lock()
-			defer writeMu.Unlock()
-			_ = conn.WriteJSON(WSMessage{Type: "stream", Content: chunk})
-		})
+		result, err := s.agent.Chat(session, msg.Content)
 
 		writeMu.Lock()
 		if err != nil {
 			_ = conn.WriteJSON(WSMessage{Type: "error", Content: err.Error()})
 		} else {
-			_ = conn.WriteJSON(WSMessage{Type: "message", Content: response})
+			_ = conn.WriteJSON(WSMessage{Type: "message", Content: result.Content, Products: result.Products})
 		}
 		writeMu.Unlock()
 	}

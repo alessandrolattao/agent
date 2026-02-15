@@ -4,14 +4,10 @@ package db
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"fmt"
 
-	_ "github.com/mattn/go-sqlite3" // SQLite driver
+	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL driver
 )
-
-//go:embed schema.sql
-var schema string
 
 // DB wraps a sql.DB connection for the agent application.
 type DB struct {
@@ -26,14 +22,21 @@ type User struct {
 	FullName     string
 }
 
-// Product represents a product in the catalog.
+// Product represents a smartphone in the catalog.
 type Product struct {
-	ID          int     `json:"id"`
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Category    string  `json:"category"`
-	Price       float64 `json:"price"`
-	Stock       int     `json:"stock"`
+	ID         int     `json:"id"`
+	Name       string  `json:"name"`
+	Brand      string  `json:"brand"`
+	Price      float64 `json:"price"`
+	RAMGB      int     `json:"ram_gb"`
+	StorageGB  int     `json:"storage_gb"`
+	BatteryMAh int     `json:"battery_mah"`
+	DisplayIn  float64 `json:"display_size"`
+	DisplayRes string  `json:"display_res"`
+	OS         string  `json:"os"`
+	Camera     string  `json:"camera"`
+	Chipset    string  `json:"chipset"`
+	ImageURL   string  `json:"image_url"`
 }
 
 // Booking represents a user's product booking.
@@ -50,21 +53,21 @@ type BookingWithProduct struct {
 	BookingID   int     `json:"booking_id"`
 	ProductID   int     `json:"product_id"`
 	ProductName string  `json:"product_name"`
-	Category    string  `json:"category"`
+	Brand       string  `json:"brand"`
 	Price       float64 `json:"price"`
 	Note        string  `json:"note"`
 	BookedAt    string  `json:"booked_at"`
 }
 
-// New opens a SQLite database at dbPath and creates the schema.
-func New(dbPath string) (*DB, error) {
-	conn, err := sql.Open("sqlite3", dbPath+"?_foreign_keys=on")
+// New opens a PostgreSQL database connection.
+func New(dsn string) (*DB, error) {
+	conn, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("opening db: %w", err)
 	}
 
-	if _, err := conn.ExecContext(context.Background(), schema); err != nil {
-		return nil, fmt.Errorf("creating schema: %w", err)
+	if err := conn.PingContext(context.Background()); err != nil {
+		return nil, fmt.Errorf("pinging db: %w", err)
 	}
 
 	return &DB{conn: conn}, nil
@@ -89,7 +92,7 @@ func (d *DB) Exec(ctx context.Context, query string, args ...any) (sql.Result, e
 func (d *DB) GetUserByUsername(ctx context.Context, username string) (*User, error) {
 	var u User
 	err := d.conn.QueryRowContext(ctx,
-		"SELECT id, username, password_hash, full_name FROM users WHERE username = ?",
+		"SELECT id, username, password_hash, full_name FROM users WHERE username = $1",
 		username,
 	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.FullName)
 	if err != nil {
@@ -98,22 +101,42 @@ func (d *DB) GetUserByUsername(ctx context.Context, username string) (*User, err
 	return &u, nil
 }
 
-// SearchProducts searches products by name and/or category.
-func (d *DB) SearchProducts(ctx context.Context, query, category string) ([]Product, error) {
-	q := "SELECT id, name, description, category, price, stock FROM products WHERE 1=1"
+// SearchProducts searches smartphones with flexible filters.
+func (d *DB) SearchProducts(ctx context.Context, query, brand string, minRAM, minStorage, minBattery int) ([]Product, error) {
+	q := `SELECT id, name, brand, price, ram_gb, storage_gb, battery_mah,
+	      display_size, display_res, os, camera, chipset, image_url
+	      FROM products WHERE 1=1`
 	args := []any{}
+	n := 0
 
 	if query != "" {
-		q += " AND (name LIKE ? OR description LIKE ?)"
+		n++
 		like := "%" + query + "%"
-		args = append(args, like, like)
+		q += fmt.Sprintf(" AND (name ILIKE $%d OR chipset ILIKE $%d OR os ILIKE $%d)", n, n, n)
+		args = append(args, like)
 	}
-	if category != "" {
-		q += " AND category = ?"
-		args = append(args, category)
+	if brand != "" {
+		n++
+		q += fmt.Sprintf(" AND brand ILIKE $%d", n)
+		args = append(args, "%"+brand+"%")
+	}
+	if minRAM > 0 {
+		n++
+		q += fmt.Sprintf(" AND ram_gb >= $%d", n)
+		args = append(args, minRAM)
+	}
+	if minStorage > 0 {
+		n++
+		q += fmt.Sprintf(" AND storage_gb >= $%d", n)
+		args = append(args, minStorage)
+	}
+	if minBattery > 0 {
+		n++
+		q += fmt.Sprintf(" AND battery_mah >= $%d", n)
+		args = append(args, minBattery)
 	}
 
-	q += " LIMIT 20"
+	q += " ORDER BY price DESC LIMIT 20"
 
 	rows, err := d.conn.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -124,7 +147,9 @@ func (d *DB) SearchProducts(ctx context.Context, query, category string) ([]Prod
 	var products []Product
 	for rows.Next() {
 		var p Product
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.Price, &p.Stock); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Brand, &p.Price,
+			&p.RAMGB, &p.StorageGB, &p.BatteryMAh,
+			&p.DisplayIn, &p.DisplayRes, &p.OS, &p.Camera, &p.Chipset, &p.ImageURL); err != nil {
 			return nil, err
 		}
 		products = append(products, p)
@@ -139,9 +164,13 @@ func (d *DB) SearchProducts(ctx context.Context, query, category string) ([]Prod
 func (d *DB) GetProductByID(ctx context.Context, id int) (*Product, error) {
 	var p Product
 	err := d.conn.QueryRowContext(ctx,
-		"SELECT id, name, description, category, price, stock FROM products WHERE id = ?",
+		`SELECT id, name, brand, price, ram_gb, storage_gb, battery_mah,
+		 display_size, display_res, os, camera, chipset, image_url
+		 FROM products WHERE id = $1`,
 		id,
-	).Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.Price, &p.Stock)
+	).Scan(&p.ID, &p.Name, &p.Brand, &p.Price,
+		&p.RAMGB, &p.StorageGB, &p.BatteryMAh,
+		&p.DisplayIn, &p.DisplayRes, &p.OS, &p.Camera, &p.Chipset, &p.ImageURL)
 	if err != nil {
 		return nil, err
 	}
@@ -150,21 +179,21 @@ func (d *DB) GetProductByID(ctx context.Context, id int) (*Product, error) {
 
 // CreateBooking creates a new booking for a user and product.
 func (d *DB) CreateBooking(ctx context.Context, userID, productID int, note string) (*Booking, error) {
-	res, err := d.conn.ExecContext(ctx,
-		"INSERT INTO bookings (user_id, product_id, note) VALUES (?, ?, ?)",
+	var id int
+	err := d.conn.QueryRowContext(ctx,
+		"INSERT INTO bookings (user_id, product_id, note) VALUES ($1, $2, $3) RETURNING id",
 		userID, productID, note,
-	)
+	).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
-	id, _ := res.LastInsertId()
-	return &Booking{ID: int(id), UserID: userID, ProductID: productID, Note: note}, nil
+	return &Booking{ID: id, UserID: userID, ProductID: productID, Note: note}, nil
 }
 
 // GetBookingsByUser retrieves all bookings for a given user.
 func (d *DB) GetBookingsByUser(ctx context.Context, userID int) ([]Booking, error) {
 	rows, err := d.conn.QueryContext(ctx,
-		"SELECT id, user_id, product_id, note, created_at FROM bookings WHERE user_id = ?",
+		"SELECT id, user_id, product_id, note, created_at FROM bookings WHERE user_id = $1",
 		userID,
 	)
 	if err != nil {
@@ -189,10 +218,10 @@ func (d *DB) GetBookingsByUser(ctx context.Context, userID int) ([]Booking, erro
 // GetBookingsWithProducts retrieves all bookings for a user joined with product details.
 func (d *DB) GetBookingsWithProducts(ctx context.Context, userID int) ([]BookingWithProduct, error) {
 	rows, err := d.conn.QueryContext(ctx,
-		`SELECT b.id, p.id, p.name, p.category, p.price, b.note, b.created_at
+		`SELECT b.id, p.id, p.name, p.brand, p.price, b.note, b.created_at
 		 FROM bookings b
 		 JOIN products p ON b.product_id = p.id
-		 WHERE b.user_id = ?
+		 WHERE b.user_id = $1
 		 ORDER BY b.created_at DESC`,
 		userID,
 	)
@@ -204,7 +233,7 @@ func (d *DB) GetBookingsWithProducts(ctx context.Context, userID int) ([]Booking
 	var results []BookingWithProduct
 	for rows.Next() {
 		var bp BookingWithProduct
-		if err := rows.Scan(&bp.BookingID, &bp.ProductID, &bp.ProductName, &bp.Category, &bp.Price, &bp.Note, &bp.BookedAt); err != nil {
+		if err := rows.Scan(&bp.BookingID, &bp.ProductID, &bp.ProductName, &bp.Brand, &bp.Price, &bp.Note, &bp.BookedAt); err != nil {
 			return nil, err
 		}
 		results = append(results, bp)
@@ -218,7 +247,7 @@ func (d *DB) GetBookingsWithProducts(ctx context.Context, userID int) ([]Booking
 // DeleteBooking deletes a booking by ID, ensuring it belongs to the given user.
 func (d *DB) DeleteBooking(ctx context.Context, bookingID, userID int) error {
 	res, err := d.conn.ExecContext(ctx,
-		"DELETE FROM bookings WHERE id = ? AND user_id = ?",
+		"DELETE FROM bookings WHERE id = $1 AND user_id = $2",
 		bookingID, userID,
 	)
 	if err != nil {

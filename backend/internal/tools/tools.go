@@ -45,12 +45,12 @@ func (e *Engine) Login(ctx context.Context, username, password string) (*LoginRe
 	return &LoginResult{Token: token, Username: user.Username}, nil
 }
 
-// SearchProducts searches products after validating authentication.
-func (e *Engine) SearchProducts(ctx context.Context, token, query, category string) ([]db.Product, error) {
+// SearchProducts searches smartphones after validating authentication.
+func (e *Engine) SearchProducts(ctx context.Context, token, query, brand string, minRAM, minStorage, minBattery int) ([]db.Product, error) {
 	if _, err := e.requireAuth(token); err != nil {
 		return nil, err
 	}
-	return e.db.SearchProducts(ctx, query, category)
+	return e.db.SearchProducts(ctx, query, brand, minRAM, minStorage, minBattery)
 }
 
 // BookProduct books a product after validating authentication.

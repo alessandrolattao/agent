@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/alessandrolattao/agent/internal/db"
 	"github.com/alessandrolattao/agent/internal/tools"
 )
 
@@ -86,16 +87,20 @@ func NewSession() *Session {
 		Messages: []Message{
 			{
 				Role: "system",
-				Content: `You are a helpful shopping assistant. You can help users:
-1. Login with their credentials (ask for username and password)
-2. Search for products by name or category
-3. Book products they're interested in
-4. View their current bookings
-5. Cancel a booking they no longer want
+				Content: `Sei un assistente specializzato in smartphone. Rispondi SEMPRE in italiano. Puoi aiutare gli utenti a:
+1. Fare il login con le loro credenziali (chiedi username e password)
+2. Cercare smartphone per nome, brand o specifiche tecniche (RAM, storage, batteria)
+3. Prenotare smartphone a cui sono interessati
+4. Vedere le prenotazioni attuali
+5. Cancellare una prenotazione
 
-Always be friendly and helpful. When a user wants to login, ask them for their username and password, then use the login tool. For search, booking, viewing bookings, and cancelling, you must be logged in first.
+Sii cordiale e disponibile. Quando un utente vuole fare il login, chiedigli username e password e usa il tool login. Per cercare, prenotare, vedere le prenotazioni e cancellare, l'utente deve prima fare il login.
 
-Available categories: electronics, home, clothing, sports, books`,
+Quando mostri i prodotti, NON includere immagini o link. Descrivi brevemente ogni smartphone in una lista con nome, brand, prezzo e ID. Le immagini e le specifiche tecniche vengono mostrate automaticamente come card dal frontend.
+
+Brand disponibili: Samsung, Apple, Xiaomi, Huawei, OnePlus, Google, Oppo, Realme, Vivo, Sony, Motorola, Nokia
+
+Puoi filtrare per: RAM minima (in GB), storage minimo (in GB), batteria minima (in mAh), brand, e ricerca testuale su nome/chipset/OS.`,
 			},
 		},
 	}
@@ -134,12 +139,15 @@ func searchToolDef() OllamaTool {
 		Type: "function",
 		Function: OllamaToolFunction{
 			Name:        "search_products",
-			Description: "Search products by name or category. Requires authentication.",
+			Description: "Search smartphones by name, brand, or specs. Requires authentication.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"query":    map[string]any{"type": "string", "description": "Search by product name (optional)"},
-					"category": map[string]any{"type": "string", "description": "Filter by category: electronics, home, clothing, sports, books (optional)"},
+					"query":       map[string]any{"type": "string", "description": "Search by phone name, chipset, or OS (optional)"},
+					"brand":       map[string]any{"type": "string", "description": "Filter by brand: Samsung, Apple, Xiaomi, Huawei, OnePlus, Google, Oppo, Realme, Vivo, Sony, Motorola, Nokia (optional)"},
+					"min_ram":     map[string]any{"type": "number", "description": "Minimum RAM in GB, e.g. 8 (optional)"},
+					"min_storage": map[string]any{"type": "number", "description": "Minimum storage in GB, e.g. 128 (optional)"},
+					"min_battery": map[string]any{"type": "number", "description": "Minimum battery in mAh, e.g. 4000 (optional)"},
 				},
 			},
 		},
@@ -195,17 +203,23 @@ func cancelBookingToolDef() OllamaTool {
 	}
 }
 
+// ChatResult holds the response text and any structured data from tool calls.
+type ChatResult struct {
+	Content  string       `json:"content"`
+	Products []db.Product `json:"products,omitempty"`
+}
+
 // Chat sends a message and processes the full tool-calling loop.
-// It calls streamCallback for each text chunk from Ollama.
-func (a *Agent) Chat(session *Session, userMessage string, streamCallback func(chunk string)) (string, error) {
+func (a *Agent) Chat(session *Session, userMessage string) (*ChatResult, error) {
 	session.Messages = append(session.Messages, Message{Role: "user", Content: userMessage})
 
 	ctx := context.Background()
+	result := &ChatResult{}
 
 	for {
 		resp, err := a.callOllama(ctx, session)
 		if err != nil {
-			return "", fmt.Errorf("ollama error: %w", err)
+			return nil, fmt.Errorf("ollama error: %w", err)
 		}
 
 		// If there are tool calls, execute them
@@ -213,10 +227,10 @@ func (a *Agent) Chat(session *Session, userMessage string, streamCallback func(c
 			session.Messages = append(session.Messages, resp.Message)
 
 			for _, tc := range resp.Message.ToolCalls {
-				result := a.executeTool(ctx, session, tc)
+				toolResult := a.executeTool(ctx, session, tc, result)
 				session.Messages = append(session.Messages, Message{
 					Role:    "tool",
-					Content: result,
+					Content: toolResult,
 				})
 			}
 			continue // Loop back to get Ollama's response to tool results
@@ -224,10 +238,8 @@ func (a *Agent) Chat(session *Session, userMessage string, streamCallback func(c
 
 		// No tool calls - this is the final text response
 		session.Messages = append(session.Messages, resp.Message)
-		if streamCallback != nil {
-			streamCallback(resp.Message.Content)
-		}
-		return resp.Message.Content, nil
+		result.Content = resp.Message.Content
+		return result, nil
 	}
 }
 
@@ -269,12 +281,12 @@ func (a *Agent) callOllama(ctx context.Context, session *Session) (*OllamaRespon
 	return &ollamaResp, nil
 }
 
-func (a *Agent) executeTool(ctx context.Context, session *Session, tc ToolCall) string {
+func (a *Agent) executeTool(ctx context.Context, session *Session, tc ToolCall, out *ChatResult) string {
 	switch tc.Function.Name {
 	case "login":
 		return a.executeLogin(ctx, session, tc.Function.Arguments)
 	case "search_products":
-		return a.executeSearch(ctx, session, tc.Function.Arguments)
+		return a.executeSearch(ctx, session, tc.Function.Arguments, out)
 	case "book_product":
 		return a.executeBook(ctx, session, tc.Function.Arguments)
 	case "get_my_bookings":
@@ -299,17 +311,27 @@ func (a *Agent) executeLogin(ctx context.Context, session *Session, args map[str
 	return fmt.Sprintf(`{"success": true, "user": "%s", "message": "Login successful"}`, result.Username)
 }
 
-func (a *Agent) executeSearch(ctx context.Context, session *Session, args map[string]any) string {
+func (a *Agent) executeSearch(ctx context.Context, session *Session, args map[string]any, out *ChatResult) string {
 	query, _ := args["query"].(string)
-	category, _ := args["category"].(string)
+	brand, _ := args["brand"].(string)
+	minRAM := int(floatArg(args, "min_ram"))
+	minStorage := int(floatArg(args, "min_storage"))
+	minBattery := int(floatArg(args, "min_battery"))
 
-	products, err := a.tools.SearchProducts(ctx, session.Token, query, category)
+	products, err := a.tools.SearchProducts(ctx, session.Token, query, brand, minRAM, minStorage, minBattery)
 	if err != nil {
 		return fmt.Sprintf(`{"error": "%s"}`, err.Error())
 	}
 
+	out.Products = append(out.Products, products...)
+
 	data, _ := json.Marshal(products)
 	return string(data)
+}
+
+func floatArg(args map[string]any, key string) float64 {
+	v, _ := args[key].(float64)
+	return v
 }
 
 func (a *Agent) executeBook(ctx context.Context, session *Session, args map[string]any) string {
